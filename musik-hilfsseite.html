@@ -1,6 +1,6 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Music Mix – Musik-Hilfsseite</title>
-<style>:root{color-scheme:dark;font:17px system-ui,sans-serif;background:#10131c;color:#f7f7fb}*{box-sizing:border-box}body{margin:0;padding:24px}main{max-width:640px;margin:auto;background:#1b2030;border:1px solid #343b50;border-radius:22px;padding:24px}p{line-height:1.5}button{width:100%;margin:12px 0;padding:15px;border-radius:12px;border:0;font:inherit;font-weight:650;background:#b8f36b;color:#10131c}button:disabled{opacity:.42}pre{padding:14px;background:#111827;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:14px system-ui}</style></head>
-<body><main><small>MUSIC MIX · iPAD</small><h1>♫ Musik-Hilfsseite</h1><p>Musik-Tab einmal vorbereiten. Nach zehn Sekunden wird Spotify geladen. Bei Bedarf dort anmelden. Danach zum ersten Chrome-Fenster zurückkehren. Diese Seite und den Musik-Tab geöffnet lassen.</p><button id="open">Musik-Tab vorbereiten</button><pre id="status" role="status">Initialisierung …</pre><p>Die Verbindung bestätigt nur die Übergabe der Songlinks, nicht die tatsächliche Wiedergabe.</p></main>
+<style>:root{color-scheme:dark;font:17px system-ui,sans-serif;background:#10131c;color:#f7f7fb}*{box-sizing:border-box}body{margin:0;padding:24px}main{max-width:640px;margin:auto;background:#1b2030;border:1px solid #343b50;border-radius:22px;padding:24px}p{line-height:1.5}button{width:100%;margin:12px 0;padding:15px;border-radius:12px;border:0;font:inherit;font-weight:650;background:#b8f36b;color:#10131c}button:disabled{opacity:.42}pre{padding:14px;background:#111827;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:14px system-ui}.direct-option{display:grid;grid-template-columns:24px 1fr;gap:6px;align-items:center;font-size:15px;margin:6px 0 16px}.direct-option input{width:18px;height:18px;accent-color:#b8f36b}.direct-option small{grid-column:2;color:#b9c0ce;line-height:1.35}</style></head>
+<body><main><small>MUSIC MIX · TABLET</small><h1>♫ Musik-Hilfsseite</h1><p>Musik-Tab einmal vorbereiten. Nach zwei Sekunden wird Spotify angefordert. Bei Bedarf dort anmelden. Danach zum ersten Chrome-Fenster zurückkehren. Diese Seite und den Musik-Tab geöffnet lassen.</p><button id="open">Musik-Tab vorbereiten</button><label class="direct-option"><input id="direct" type="checkbox"> <span>Direkter Songwechsel (Android-Test)</span><small>Nur im klassischen Modus: den Spotify-Tab zwischen zwei Songs nicht leeren.</small></label><pre id="status" role="status">Initialisierung …</pre><p>Die Verbindung bestätigt nur die Übergabe der Songlinks, nicht die tatsächliche Wiedergabe.</p></main>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -11,13 +11,17 @@ function init(){
  const peer=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
  const channel=new BroadcastChannel('hitster-music-helper-'+id);
  const send=(type,extra={})=>channel.postMessage({type,peer,...extra});
+ // Android tablets can request desktop sites; prefer platform hints then UA.
+ const android=/Android/i.test(navigator.userAgentData?.platform||'')||/Android/i.test(navigator.userAgent||'');
+ $('direct').checked=android;
+ $('direct').onchange=()=>{log($('direct').checked?'Direkter Songwechsel aktiv (klassisches Spiel).':'Normale Musikpause zwischen den Zügen aktiv.');report();};
  let spotify=null,prepared=false,warming=false,parked=false,timeout=null;
  const live=()=>{try{return !!spotify&&!spotify.closed;}catch{return false;}};
- const report=()=>send('ready',{opened:live(),prepared:live()&&prepared,warming:live()&&warming});
+ const report=()=>send('ready',{opened:live(),prepared:live()&&prepared,warming:live()&&warming,directSwitch:$('direct').checked});
  function warm(){
   if(!live()||warming||prepared)return;
-  const target=spotify;warming=true;$('open').disabled=true;log('Spotify-Startseite wird in zehn Sekunden angefordert.');report();
-  timeout=setTimeout(()=>{timeout=null;try{if(target!==spotify||!live())throw new Error('Musik-Tab geschlossen.');target.location.href='https://open.spotify.com/';prepared=true;parked=false;log('Spotify-Startseite angefordert. Anmeldung und Ton bitte selbst prüfen.');}catch(e){prepared=false;log('Vorbereitung fehlgeschlagen: '+e.message);}finally{warming=false;$('open').disabled=false;report();}},10000);
+  const target=spotify;warming=true;$('open').disabled=true;log('Spotify-Startseite wird in zwei Sekunden angefordert.');report();
+  timeout=setTimeout(()=>{timeout=null;try{if(target!==spotify||!live())throw new Error('Musik-Tab geschlossen.');target.location.href='https://open.spotify.com/';prepared=true;parked=false;log('Spotify-Startseite angefordert. Anmeldung und Ton bitte selbst prüfen.');}catch(e){prepared=false;log('Vorbereitung fehlgeschlagen: '+e.message);}finally{warming=false;$('open').disabled=false;report();}},2000);
  }
  $('open').onclick=()=>{try{if(!live()){spotify=window.open('about:blank','hitsterSpotifyHelper_'+id);prepared=false;parked=false;}if(!live()){log('Musik-Tab konnte nicht geöffnet werden.');report();return;}if(prepared){log('Musik-Tab bereits vorbereitet.');report();return;}warm();}catch(e){log('Öffnen fehlgeschlagen: '+e.message);report();}};
  channel.onmessage=({data:m})=>{

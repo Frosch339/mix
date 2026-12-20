@@ -202,7 +202,7 @@
         <a class="hm-link" href="spotify.html" target="_blank" rel="noopener" data-hm="login">Mit Spotify verbinden</a>
         <p class="hm-label">Wiedergabeart</p>
         <label class="hm-choice"><input type="radio" name="hitster-music-mode" value="window"><span><strong>PC / Laptop</strong><small>Spotify Web Player öffnet sich auf der Spielzentrale automatisch in einem separaten Fenster. Keine eigenen Spotify-Web-API-Aufrufe.</small></span></label>
-        <label class="hm-choice"><input type="radio" name="hitster-music-mode" value="helper"><span><strong>iPad</strong><small>Chrome mit Musik-Hilfsseite im zweiten Fenster. Kein manuelles Verschieben von Tabs und keine eigenen Spotify-Web-API-Aufrufe.</small></span></label>
+        <label class="hm-choice"><input type="radio" name="hitster-music-mode" value="helper"><span><strong>iPad / Android-Tablet</strong><small>Chrome mit Musik-Hilfsseite im zweiten Fenster. Kein manuelles Verschieben von Tabs und keine eigenen Spotify-Web-API-Aufrufe.</small></span></label>
         <p class="hm-label">Weitere Wiedergabearten (Test)</p>
         <label class="hm-choice"><input type="radio" name="hitster-music-mode" value="app"><span><strong>Spotify-App</strong><small>Handy des Spielleiters / Bluetooth-Box</small></span></label>
         <label class="hm-choice"><input type="radio" name="hitster-music-mode" value="browser"><span><strong>Browser</strong><small>Wiedergabe auf dem Gerät mit geöffnetem Browserplayer</small></span></label>
@@ -212,7 +212,7 @@
         <div data-hm="window" hidden>
           <p class="hm-feedback" data-hm="window-status" role="status" aria-live="polite">Noch kein Fenster angefordert.</p>
           <button type="button" class="hm-link" data-hm="window-reopen">Spotify-Fenster erneut öffnen</button>
-          <p class="hm-note" data-hm="helper-note" hidden>Auf dem iPad in der Chrome-Lobby den Link „Musik-Hilfsseite öffnen“ gedrückt halten, „In neuem Fenster öffnen“ wählen und dort den Musik-Tab vorbereiten. Nach der Vorbereitung zur Lobby zurückkehren und Vollbild aktivieren. Beide Fenster und den Musik-Tab offen lassen.</p>
+          <p class="hm-note" data-hm="helper-note" hidden>Auf dem Tablet in der Chrome-Lobby den Link „Musik-Hilfsseite öffnen“ gedrückt halten, „In neuem Fenster öffnen“ wählen und dort den Musik-Tab vorbereiten. Nach der Vorbereitung zur Lobby zurückkehren und Vollbild aktivieren. Beide Fenster und den Musik-Tab offen lassen.</p>
           <p class="hm-note" data-hm="receiver-note" hidden>Am iPad Chrome separat öffnen: <strong>${new URL('musikempfaenger.html',location.href).href.replace(/^https?:\/\//,'')}</strong>. Dort den Lobby-Code eingeben, Spotify öffnen und in ein eigenes Chrome-Fenster verschieben. Danach zur Web-App wechseln. Beide Chrome-Fenster geöffnet lassen. Keine eigene Spotify-Web-API; Hintergrundbetrieb noch nicht garantiert.</p>
           <p class="hm-note" data-hm="board-note">Das Fenster wird auf der Spielzentrale (PC oder Tablet) angefordert. Falls der Browser es blockiert, dort einmal auf „Spotify-Fenster öffnen“ tippen. Bei Bedarf dort bei Spotify anmelden und zum Spiel zurückkehren. Die Anmeldung und tatsächliche Wiedergabe können wir nicht überprüfen. Autoplay ist nicht garantiert; die Spotify-Nutzungsbedingungen gelten weiterhin.</p>
         </div>
@@ -359,9 +359,9 @@
       if (remoteRequestId && state.request_id !== remoteRequestId) return;
       if (state.action !== 'open') return;
       const messages = {
-        pending: mode() === 'helper' ? 'Warte auf die Musik-Hilfsseite am iPad …' : mode() === 'receiver' ? 'Warte auf den Musikempfänger in Chrome …' : 'Fenster auf der Spielzentrale angefordert …',
+        pending: mode() === 'helper' ? 'Warte auf die Musik-Hilfsseite am Tablet …' : mode() === 'receiver' ? 'Warte auf den Musikempfänger in Chrome …' : 'Fenster auf der Spielzentrale angefordert …',
         open: '✓ Fenster erreichbar. Spotify-Anmeldung und Ton bitte selbst prüfen.',
-        blocked: mode() === 'helper' ? 'Hilfsseite oder Musik-Tab nicht erreichbar. Bitte am iPad vorbereiten.' : mode() === 'receiver' ? 'Bitte im Chrome-Musikempfänger auf Spotify-Fenster öffnen tippen.' : 'Fenster blockiert oder nicht erreichbar. Bitte auf der Spielzentrale manuell öffnen.',
+        blocked: mode() === 'helper' ? 'Hilfsseite oder Musik-Tab nicht erreichbar. Bitte am Tablet vorbereiten.' : mode() === 'receiver' ? 'Bitte im Chrome-Musikempfänger auf Spotify-Fenster öffnen tippen.' : 'Fenster blockiert oder nicht erreichbar. Bitte auf der Spielzentrale manuell öffnen.',
         closed: 'Fenster geschlossen oder nicht mehr erreichbar. Bitte erneut öffnen.'
       };
       el('window-status').textContent = messages[state.status] || messages.pending;
@@ -523,7 +523,7 @@
   // Kein SDK, kein Zugriff auf den Spotify-Seiteninhalt und keine Web-API.
 
   // Lokaler Chrome-Kanal: nur normale Spotify-Links, keine API oder Zugangsdaten.
-  const helperState = {channel:null, id:null, peer:null, ready:false, seen:0,
+  const helperState = {channel:null, id:null, peer:null, ready:false, seen:0, directSwitch:false,
     lobby:null, timer:null, session:null, turn:null, latest:null, finished:false,
     pending:null, ui:null, command:null, lastAck:null, lastTrackSent:null, interludePending:null, stoppedKey:null, nextTiming:null};
   function helperSend(type, extra={}) {
@@ -534,7 +534,7 @@
     if (!ui?.container.isConnected) return;
     const cmd=h.command;
     const ready=h.ready && Date.now()-h.seen<15000;
-    ui.status.textContent=ready?'✓ Musik-Tab vorbereitet. Spotify-Anmeldung und Ton bitte selbst prüfen.':h.peer?'Musik-Tab wird vorbereitet oder ist nicht erreichbar.':'Hilfsseite noch nicht verbunden. Link gedrückt halten und in neuem Fenster öffnen.';
+    ui.status.textContent=ready?('✓ Musik-Tab vorbereitet. Spotify-Anmeldung und Ton bitte selbst prüfen.'+(h.directSwitch?' Direkter Songwechsel aktiv (klassisch).':'')):h.peer?'Musik-Tab wird vorbereitet oder ist nicht erreichbar.':'Hilfsseite noch nicht verbunden. Link gedrückt halten und in neuem Fenster öffnen.';
     if (!cmd || cmd.action!=='open') return;
     const value=ready?'open':cmd.status==='open'?'closed':'pending';
     const key=cmd.request_id+':'+value;
@@ -552,7 +552,7 @@
       if(!m||typeof m.peer!=='string')return;
       if(m.type==='ready'){
         if(h.peer&&h.peer!==m.peer&&Date.now()-h.seen<15000)return;
-        h.peer=m.peer;h.seen=Date.now();h.ready=Boolean(m.opened&&m.prepared);
+        h.peer=m.peer;h.seen=Date.now();h.ready=Boolean(m.opened&&m.prepared);h.directSwitch=m.directSwitch===true;
         helperStatus();
       }else if(m.type==='interlude-ack'&&m.peer===h.peer&&h.interludePending?.id===m.request){
         const pending=h.interludePending;
@@ -574,9 +574,9 @@
     if(h.lobby!==code){h.lobby=code;h.command=null;h.lastAck=null;}
     clearTimeout(h.timer);h.timer=null;h.session=null;h.turn=null;h.latest=null;h.finished=false;finishHelperInterlude(false);h.stoppedKey=null;h.nextTiming=null;
     const panel=document.createElement('section');panel.className='hm-panel';panel.hidden=true;
-    panel.innerHTML=`<h2>♫ iPad – Musik-Hilfsseite</h2><p class="hm-note">Link gedrückt halten, „In neuem Fenster öffnen“ auswählen. Dort Musik-Tab vorbereiten. Danach zurück zur Lobby und Vollbild aktivieren.</p><a class="hm-link" data-helper-link target="_blank" rel="noopener">Musik-Hilfsseite öffnen</a><p class="hm-feedback" data-helper-status role="status">Noch nicht verbunden.</p><button class="hm-link" type="button" data-helper-ping>Verbindung prüfen</button>`;
+    panel.innerHTML=`<h2>♫ Tablet – Musik-Hilfsseite</h2><p class="hm-note">Link gedrückt halten, „In neuem Fenster öffnen“ auswählen. Dort Musik-Tab vorbereiten. Danach zurück zur Lobby und Vollbild aktivieren.</p><a class="hm-link" data-helper-link target="_blank" rel="noopener">Musik-Hilfsseite öffnen</a><p class="hm-feedback" data-helper-status role="status">Noch nicht verbunden.</p><button class="hm-link" type="button" data-helper-ping>Verbindung prüfen</button>`;
     container.appendChild(panel);
-    const url=new URL('musik-hilfsseite.html?v=3',location.href);url.searchParams.set('helper',h.id);
+    const url=new URL('musik-hilfsseite.html?v=4',location.href);url.searchParams.set('helper',h.id);
     panel.querySelector('[data-helper-link]').href=url.href;
     const ping=()=>{helperSend('ping',{prepare:true});helperStatus();};
     panel.querySelector('[data-helper-ping]').onclick=ping;
@@ -654,6 +654,10 @@
     }
     if(playback!=="helper")return false;
     const h=helperState;
+    // Android-Test: im klassischen Modus Spotify beim Spielerwechsel nicht
+    // entladen. Der nächste Songlink ersetzt den laufenden Titel direkt.
+    // Quizmodi behalten ihre definierten Stillephasen (z.B. Songvergleich).
+    if(h.directSwitch&&!lobby.game_state?.quiz)return false;
     if(h.turn!==key||h.latest?.key!==key||!h.peer||!h.ready||h.finished)return false;
     if(h.stoppedKey===key)return true;
     if(h.interludePending)return false;
