@@ -182,10 +182,56 @@ function shuffleArray(array) {
   return result;
 }
 
+// Ein gestartetes klassisches Spiel besitzt pro Spieler mindestens die Startkarte.
+// Ein fehlendes/abgeschnittenes Feld ist kein leerer Zeitstrahl und darf nicht als
+// solcher dargestellt oder für die Auswertung einer Karte benutzt werden.
+function classicTimelineComplete(lobby) {
+  if(lobby?.status!=="started" || lobby.game_state?.quiz)return true;
+  if(!lobby.game_state || typeof lobby.game_state!=="object" ||
+     !Array.isArray(lobby.players) || !lobby.players.length ||
+     !lobby.timelines || typeof lobby.timelines!=="object" ||
+     !lobby.current_card?.song ||
+     !Number.isInteger(lobby.current_player_index) ||
+     !lobby.players[lobby.current_player_index] ||
+     !Number.isInteger(lobby.round_number))return false;
+  return lobby.players.every(p=>Array.isArray(lobby.timelines[p.id]) &&
+    lobby.timelines[p.id].length>0 &&
+    lobby.timelines[p.id].every(song=>song && Number.isFinite(Number(song.year)) &&
+      typeof song.artist==="string" && typeof song.title==="string"));
+}
+let lobbyRefresh=null,lobbyRefreshTimer=null,lobbyRefreshWake=null;
+function classicPhoneInGame(){
+  return currentView==="phone-game" && Boolean(currentPlayer) &&
+    !currentLobby?.game_state?.quiz;
+}
+function lobbySyncKey(lobby){
+  return JSON.stringify([lobby?.id,lobby?.code,lobby?.status,lobby?.players,
+    lobby?.timelines,lobby?.current_card,lobby?.game_state,lobby?.current_player_index,
+    lobby?.round_number]);
+}
+function connectionNotice(message=""){
+  let el=document.getElementById("music-mix-connection-notice");
+  if(!message){el?.remove();return;}
+  if(!el){
+    el=document.createElement("div");el.id="music-mix-connection-notice";
+    el.setAttribute("role","status");
+    el.style.cssText="position:fixed;z-index:10001;left:50%;bottom:max(9px,env(safe-area-inset-bottom));transform:translateX(-50%);max-width:90vw;padding:8px 13px;border:1px solid #d5a17699;border-radius:9px;background:#231b16f5;color:#ffe1bf;box-shadow:0 4px 18px #0007;font:12px/1.35 Arial,sans-serif;text-align:center;pointer-events:none";
+    document.body.appendChild(el);
+  }
+  if(el.textContent!==message)el.textContent=message;
+}
 function stopRealtime() {
+  clearInterval(lobbyRefreshTimer);lobbyRefreshTimer=null;lobbyRefresh=null;
+  connectionNotice();
+  if(lobbyRefreshWake){
+    document.removeEventListener("visibilitychange",lobbyRefreshWake);
+    window.removeEventListener("focus",lobbyRefreshWake);
+    window.removeEventListener("online",lobbyRefreshWake);lobbyRefreshWake=null;
+  }
   if (currentChannel) {
-    db.removeChannel(currentChannel);
-    currentChannel = null;
+    const channel=currentChannel;
+    currentChannel=null;
+    db.removeChannel(channel);
   }
 }
 
@@ -197,45 +243,142 @@ async function loadLobby(code) {
     .single();
 
   if (error) throw error;
-
   currentLobby = data;
   return data;
 }
 
 function subscribeToLobby(code) {
   stopRealtime();
-
-  let updatesSeen = 0;
-  const channel = db
+  const views=["host-lobby","phone-lobby","tablet-game","phone-game"];
+  let updatesSeen=0,reading=false,queuedFull=false,queued=false,repairPending=false;
+  let lastApplied=lobbySyncKey(currentLobby),lastReadAt=0,failedReads=0,liveLost=false;
+  const applicable=()=>currentChannel===channel && views.includes(currentView);
+  const gameView=()=>["tablet-game","phone-game"].includes(currentView);
+  const busy=()=>phoneActionBusy||resultChoiceBusy||resultsResetBusy;
+  const incomplete=data=>!data || !["waiting","started","finished"].includes(data.status) ||
+    !Array.isArray(data.players) || (data.status==="started" && (
+      !data.game_state || typeof data.game_state!=="object" ||
+      !classicTimelineComplete(data) ||
+      (currentView==="tablet-game" && !Array.isArray(data.game_deck))
+    ));
+  function accept(data) {
+    if(!applicable()||!data)return;
+    if(data?.game_state?.quiz && currentLobby?.game_state?.quiz &&
+       sameGame(currentLobby,data) && data.game_state.quiz.rev < currentLobby.game_state.quiz.rev)return;
+    // Nur Leseabfragen für die Anzeige dürfen den bekannten Songstapel
+    // behalten. Jede Aktion/der nächste Zug liest den echten Stapel erneut.
+    if(sameGame(currentLobby,data)&&!Array.isArray(data.game_deck)&&Array.isArray(currentLobby?.game_deck))
+      data={...data,game_deck:currentLobby.game_deck};
+    const key=lobbySyncKey(data),shouldRender=repairPending||key!==lastApplied||key!==lobbySyncKey(currentLobby);
+    repairPending=false;
+    // Kein erneutes Zeichnen und kein neuer Spotify-Befehl bei gleichen Daten.
+    if(!shouldRender)return;
+    currentLobby=data;
+    handleLobbyUpdate(code,data);
+    lastApplied=key;
+  }
+  async function refresh(full=false) {
+    if(!applicable())return;
+    if(reading){queued=true;queuedFull=queuedFull||full;return;}
+    reading=true;lastReadAt=Date.now();
+    const seen=updatesSeen,before=currentLobby;
+    // Auch die Spielzentrale erhält nur die für die Darstellung notwendigen
+    // Felder. Bei neuem Spiel/fehlendem Stapel wird einmal vollständig geladen.
+    const light=!full && gameView() && before?.status==="started" &&
+      classicTimelineComplete(before) && Array.isArray(before.game_deck);
+    let nextFull=false,timeout=null,controller=null;
+    try{
+      let req=db.from("game_lobbies")
+        .select(light?"id,code,status,players,timelines,current_card,game_state,current_player_index,round_number":"*")
+        .eq("code",code);
+      if(typeof AbortController==="function"&&typeof req.abortSignal==="function"){
+        controller=new AbortController();req=req.abortSignal(controller.signal);
+        timeout=setTimeout(()=>controller.abort(),9000);
+      }
+      const {data,error}=await req.single();
+      if(error)throw error;
+      if(!applicable())return;
+      // Eine inzwischen eingetroffene Nachricht oder eine lokale Aktion hat
+      // Vorrang. Kurz danach nochmal frisch lesen, statt alte Daten anzuwenden.
+      if(updatesSeen!==seen||currentLobby!==before){queued=true;return;}
+      if(light && (!sameGame(before,data)||data.status!=="started"||
+         Boolean(before.game_state?.quiz)!==Boolean(data.game_state?.quiz))){
+        nextFull=true;return;
+      }
+      const latest=light?{...before,...data}:data;
+      if(incomplete(latest)){
+        repairPending=true;
+        if(classicPhoneInGame())showPhoneTimelineSync("Deine Karten werden erneut geladen …");
+        else if(gameView())connectionNotice("Spielstand wird erneut geladen …");
+        return;
+      }
+      failedReads=0;
+      accept(latest);
+      if(applicable())connectionNotice(liveLost?"Live-Verbindung unterbrochen · automatischer Abgleich aktiv":"");
+    }catch(error){
+      if(!applicable())return;
+      repairPending=true;failedReads++;
+      console.warn("Spielstand konnte nicht synchronisiert werden:",error);
+      if(gameView())connectionNotice("Verbindung wird wiederhergestellt …");
+      if(classicPhoneInGame()&&!classicTimelineComplete(currentLobby))
+        showPhoneTimelineSync("Verbindung unterbrochen. Deine Karten werden erneut geladen.");
+    }finally{
+      clearTimeout(timeout);reading=false;
+      const again=queued||nextFull, useFull=queuedFull||nextFull;
+      queued=false;queuedFull=false;
+      if(again&&applicable())setTimeout(()=>{if(applicable())void refresh(useFull);},failedReads?1000:130);
+    }
+  }
+  const channel=db
     .channel("game-" + code + "-" + getPlayerId())
-    .on(
-      "postgres_changes",
-      {
-        event: "UPDATE",
-        schema: "public",
-        table: "game_lobbies",
-        filter: "code=eq." + code
-      },
-      payload => {
-        if (currentChannel !== channel) return;
-        updatesSeen++;
-        if(payload.new?.game_state?.quiz && currentLobby?.game_state?.quiz && sameGame(currentLobby,payload.new) && payload.new.game_state.quiz.rev < currentLobby.game_state.quiz.rev)return;
-        currentLobby = payload.new;
-        handleLobbyUpdate(code, payload.new);
+    .on("postgres_changes",{
+      event:"UPDATE",schema:"public",table:"game_lobbies",filter:"code=eq."+code
+    },payload=>{
+      if(!applicable())return;
+      updatesSeen++;
+      const data=payload.new;
+      // Bei den zeitkritischen Quizmodi sofort gültige Realtime-Daten
+      // verwenden, inklusive der bestehenden monotonen Quiz-Revision.
+      if(data?.game_state?.quiz&&currentLobby?.game_state?.quiz&&sameGame(currentLobby,data)&&!incomplete(data)){
+        accept(data);return;
       }
-    );
-  currentChannel = channel;
-  channel.subscribe(async status => {
-    if (status !== "SUBSCRIBED" || currentChannel !== channel || !["host-lobby", "phone-lobby", "tablet-game", "phone-game"].includes(currentView)) return;
-    const seen = updatesSeen;
-    try {
-      const { data, error } = await db.from("game_lobbies").select("*").eq("code", code).single();
-      if (!error && currentChannel === channel && updatesSeen === seen && ["host-lobby", "phone-lobby", "tablet-game", "phone-game"].includes(currentView)) {
-        currentLobby = data;
-        handleLobbyUpdate(code, data);
+      // Beim klassischen Spiel ist Realtime der Auslöser einer kleinen,
+      // autoritativen Leseabfrage. Späte oder unvollständige Nachrichten
+      // können dadurch keine ältere Kartenposition zurückschreiben.
+      if(incomplete(data)){
+        repairPending=true;
+        void refresh(true);return;
       }
-    } catch (error) { console.error(error); }
+      void refresh(false);
+    });
+  currentChannel=channel;
+  lobbyRefresh=refresh;
+  channel.subscribe(status=>{
+    if(!applicable())return;
+    if(status==="SUBSCRIBED"){
+      liveLost=false;connectionNotice();void refresh(true);
+    }else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(status)){
+      liveLost=true;
+      if(gameView())connectionNotice("Live-Verbindung unterbrochen · automatischer Abgleich aktiv");
+      void refresh(true);
+    }
   });
+  // Unabhängig vom WebSocket: regelmäßiger Abgleich auf der Spielzentrale,
+  // auf den Handys und in der Lobby. Quizmodi behalten ihre schnelle eigene
+  // Prüfung im laufenden Spiel; hier zusätzlich Lobby/Ergebnis/Reparatur.
+  lobbyRefreshTimer=setInterval(()=>{
+    if(!applicable()||reading||busy()||(document.hidden&&currentView!=="tablet-game"))return;
+    if(gameView()&&currentLobby?.status==="started"&&currentLobby?.game_state?.quiz&&!repairPending&&!liveLost)return;
+    const interval=currentView==="tablet-game"?2500:currentView==="phone-game"?4000:5000;
+    const retryDelay=failedReads?Math.min(12000,interval*failedReads):interval;
+    if(Date.now()-lastReadAt>=retryDelay)void refresh(repairPending);
+  },500);
+  lobbyRefreshWake=()=>{
+    if(applicable()&&(!document.hidden||currentView==="tablet-game")&&!busy())void refresh(repairPending);
+  };
+  document.addEventListener("visibilitychange",lobbyRefreshWake);
+  window.addEventListener("focus",lobbyRefreshWake);
+  window.addEventListener("online",lobbyRefreshWake);
 }
 
 // Spotify-Fenster-Fernsteuerung: nur Lobby-Befehle, keine Spotify-Zugangsdaten.
@@ -483,7 +626,7 @@ function ensureBoardFullscreenButton() {
       #board-fullscreen-status {position:fixed;z-index:10001;right:9px;bottom:50px;max-width:min(310px,85vw);background:#142333;border:1px solid #6b9b9d;color:#eefafa;font:12px/1.4 Arial;padding:9px;border-radius:8px}
     `;
     document.head.appendChild(style);
-  window.HitsterCardQR.raiseTheme();
+  window.HitsterCardQR?.raiseTheme?.();
     const button=document.createElement("button");button.id="board-fullscreen-toggle";button.type="button";
     button.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span>Vollbild</span>';
     button.addEventListener("click",toggleHostFullscreen);document.body.appendChild(button);
@@ -675,7 +818,7 @@ body:has(#app.lobby-screen) {padding:0; background:#0a0d15;}
 
 `;
   document.head.appendChild(style);
-  window.HitsterCardQR.raiseTheme();
+  window.HitsterCardQR?.raiseTheme?.();
 }
 
 async function showHostLobby(code) {
@@ -838,6 +981,15 @@ body:has(#app > .hp){margin:0;padding:0;overflow:hidden;background:#0a0c17;}
 @media (max-width:360px){.hp-content{padding-inline:11px}.hp-header{padding-inline:11px}.hp-song{grid-template-columns:52px 44px 1fr;gap:7px}.hp-year{font-size:21px}.hp-artist{font-size:12px}.hp-title{font-size:11px}}
 @media (orientation:landscape) and (min-width:480px){.hp-playing{width:min(100%,1100px)}.hp-playing .hp-header{padding:8px max(14px,env(safe-area-inset-right)) 5px max(14px,env(safe-area-inset-left))}.hp-playing .hp-brand{font-size:11px}.hp-playing .hp-tag{font-size:10px;padding:4px 8px}.hp-playing .hp-content{padding:0 max(12px,env(safe-area-inset-right)) 4px max(12px,env(safe-area-inset-left))}.hp-playing .hp-status{padding:5px 9px;margin:0 0 4px;border-radius:10px;gap:8px}.hp-playing .hp-status .hp-disc{width:30px;height:30px;font-size:15px}.hp-playing .hp-status .hp-kicker{font-size:8px}.hp-playing .hp-status h2{font-size:14px;margin:0 0 2px}.hp-playing .hp-status p{font-size:10px}.hp-playing .hp-score{margin:2px 0 3px;font-size:10px}.hp-playing .hp-score strong{font-size:12px}.hp-playing .hp-bar{height:3px;margin:0 0 3px}.hp-playing .hp-timeline{flex-direction:row;align-items:stretch;overflow-x:auto;overflow-y:hidden;padding:5px 3px 7px;gap:4px;scrollbar-color:#647f9a #182139;overscroll-behavior-x:contain;touch-action:pan-x}.hp-playing .hp-song:before{display:none}.hp-playing .hp-song{flex:0 0 116px;min-height:0;display:grid;grid-template-columns:1fr;grid-template-rows:auto auto minmax(0,1fr) auto;gap:3px;padding:5px;text-align:center;border-radius:9px;margin:0;align-items:center}.hp-playing .hp-year{grid-column:1;grid-row:1;font-size:22px;line-height:1}.hp-playing .hp-cover{grid-column:1;grid-row:3;max-height:100%;height:auto;width:auto;max-width:76px;justify-self:center;align-self:center;min-height:0;aspect-ratio:1;min-width:0;width:100%}.hp-playing .hp-details{display:contents}.hp-playing .hp-artist{grid-column:1;grid-row:2;font-size:10px;line-height:1.08}.hp-playing .hp-title{grid-column:1;grid-row:4;font-size:10px;line-height:1.1;margin:0;align-self:end}.hp-playing .hp-slot{flex:0 0 36px;min-height:0;width:36px;flex-direction:column;font-size:0;gap:4px;border-radius:8px;padding:2px}.hp-playing .hp-slot:before,.hp-playing .hp-slot:after{width:1px;height:auto;flex:1;max-height:18px}.hp-playing .hp-slot span{display:none}.hp-playing .hp-slot b{width:30px;height:34px;font-size:19px;flex:none}.hp-playing .hp-slot.placed{min-height:0}.hp-playing .hp-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px max(12px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}.hp-playing .hp-foot p{margin:0;text-align:left;font-size:11px;flex:1}.hp-playing .hp-foot .hp-action{width:auto;min-width:145px;padding:9px 16px;margin:0;font-size:13px}}
 @media (orientation:landscape) and (max-height:370px){.hp-playing .hp-header{padding-block:4px}.hp-playing .hp-status{padding-block:3px}.hp-playing .hp-year{font-size:19px}.hp-playing .hp-cover{max-width:56px}.hp-playing .hp-foot{padding-block:4px}.hp-playing .hp-foot .hp-action{padding-block:7px}}
+/* Fix: die Kartenleiste besitzt einen eigenen scrollbaren Bereich und
+   bereits aufgedeckte Karten dürfen nicht zugunsten der Lücken schrumpfen. */
+#app .hp-playing .hp-timeline{display:flex;flex:1 1 0;min-height:0;align-items:stretch}
+#app .hp-playing .hp-timeline>.hp-song{display:grid;flex:0 0 auto;min-height:76px;visibility:visible;opacity:1}
+#app .hp-playing .hp-timeline>.hp-slot{flex-shrink:0}
+.hp-timeline-sync{flex:none;padding:8px 10px;margin-bottom:8px;border:1px solid #d5a17680;border-radius:10px;background:#302016;color:#ffe2c4;display:flex;align-items:center;gap:8px;font-size:12px}
+.hp-timeline-sync span{flex:1}
+.hp-timeline-sync button{border:1px solid #d5a17680;border-radius:7px;background:#543721;color:#fff4e5;padding:6px 9px;margin:0;font-size:11px;white-space:nowrap}
+@media (orientation:landscape) and (min-width:480px){#app .hp-playing .hp-timeline>.hp-song{flex:0 0 116px;min-height:0}}
 /* Kompakte Luecken mit Black-Copper-Einschub. */
 .hp-playing .hp-slot{min-height:28px;height:28px;margin:0;padding:0 7px;gap:10px;border-radius:9px;color:#a6bacf;touch-action:manipulation;overflow:hidden}
 .hp-playing .hp-slot:before,.hp-playing .hp-slot:after{background:linear-gradient(90deg,transparent,#9eafc977);opacity:.85;flex:1;height:1px}
@@ -907,7 +1059,7 @@ body:has(#app > .hp),#app:has(>.hp){background:#0d0b10;}
 
 `;
   document.head.appendChild(style);
-  window.HitsterCardQR.raiseTheme();
+  window.HitsterCardQR?.raiseTheme?.();
 }
 function phoneHeader(tag, gold=false){
   return `<div class="hp-ambient" aria-hidden="true"><i></i><i></i><i></i></div><header class="hp-header"><div class="hp-brand">♫ MUSIC <b>MIX</b></div><span class="hp-tag ${gold?'gold':''}">${tag}</span></header>`;
@@ -1323,6 +1475,12 @@ function renderTabletGame() {
   const lobby = currentLobby;
   if (!lobby) return;
   if(window.MixModesUI.isQuiz(lobby)){window.MixModesUI.renderBoard(lobby);return;}
+  if(lobby.status==="started"&&!classicTimelineComplete(lobby)){
+    if(!app.querySelector("#three-board"))app.innerHTML='<div style="padding:24px;color:#ffdfbd;text-align:center"><h2>Spielstand wird geladen</h2><p>Die Startkarten werden erneut abgerufen.</p><button id="board-sync-retry">Neu laden</button></div>';
+    const retry=app.querySelector("#board-sync-retry");
+    if(retry)retry.onclick=()=>void lobbyRefresh?.(true);
+    return;
+  }
 
   if (!lobby.game_state?.intro_pending) window.HitsterMusicSettings?.syncWindowGame(lobby);
 
@@ -1386,8 +1544,11 @@ function renderTabletGame() {
     const starters=cardsForBoard.filter(c=>c.timelineIndex===0);
     const state={playerCount:players.length,activePlayerIndex:playerIndex,players:players.map(p=>({...p,score:1,cardsCount:1,tokens:tokensOn(lobby)?tokenBalance(lobby,p.id):null})),roundNumber:1,targetCards:lobby.game_state?.target_cards||10,phase:"normal",streaks:{},turnKey,modeLabel:GAME_MODES[getLobbyGameMode(lobby)].label};
     const ready=()=>currentView==="tablet-game" && threeBoard.isConnected && currentLobby?.status==="started" && resultSession(currentLobby)===session;
+    let introRetryTimer=null,introReleaseBusy=false;
     async function releaseIntro(){
-      if(!ready())return;
+      if(!ready()||introReleaseBusy)return;
+      introReleaseBusy=true;
+      clearTimeout(introRetryTimer);introRetryTimer=null;
       try {
         const {data:latest,error:readError}=await db.from("game_lobbies").select("*").eq("code",lobby.code).single();
         if(readError)throw readError;
@@ -1405,7 +1566,8 @@ function renderTabletGame() {
         console.error("Startfreigabe:",error);if(!ready())return;
         const retry=document.createElement("button");retry.className="intro-retry";retry.textContent="Verbindung prüfen · Spielstart erneut versuchen";retry.style.cssText="position:absolute;z-index:100;bottom:15%;left:50%;transform:translateX(-50%);padding:16px;background:#102538;color:white;border:1px solid #65fba9;border-radius:12px";
         threeBoard.querySelector(".intro-retry")?.remove();threeBoard.appendChild(retry);retry.onclick=()=>{retry.remove();releaseIntro();};
-      }
+        introRetryTimer=setTimeout(()=>{if(ready())releaseIntro();},3500);
+      }finally{introReleaseBusy=false;}
     }
     Promise.resolve().then(()=>{const intro=window.playBoardIntro?.(starters,state);animateLobbyPlayers();return intro;}).catch(error=>console.error("Spielbeginn:",error)).then(releaseIntro);
     return;
@@ -1540,7 +1702,7 @@ function ensureResultStyles() {
     @media(prefers-reduced-motion:reduce){.hr-screen *{animation:none!important}}
   `;
   document.head.appendChild(style);
-  window.HitsterCardQR.raiseTheme();
+  window.HitsterCardQR?.raiseTheme?.();
 }
 function renderGameResults(lobby) {
   ensureResultStyles();
@@ -1741,6 +1903,7 @@ async function phoneAction(action){
     for(let i=0;i<6;i++){
       const lobby=await loadLobby(initial.code);
       if(!sameGame(initial,lobby)||lobby.status!=='started'||!lobby.players?.some(p=>p.id===id))return;
+      if(!classicTimelineComplete(lobby)&&action!=='pause'&&action!=='resume'){renderPhoneGame();return;}
       if(action!=='pause'&&action!=='resume'&&getBoardTurnKey(lobby)!==turn)return;
       const card=lobby.current_card, state={...lobby.game_state}, active=lobby.players[lobby.current_player_index||0]?.id===id;
       let patch;
@@ -1791,12 +1954,39 @@ function phonePauseUI(lobby){
   if(!pause.active&&voteOpen(lobby))return `<div class="hp-pause-pending">Pause wird vorbereitet ${resume?'<button data-game-action="resume">Abbrechen</button>':''}</div>`;
   return `<div class="hp-pause-overlay"><section><div class="hp-pause-symbol">Ⅱ</div><h2>${pause.active?'Spiel pausiert':'Pause angefordert'}</h2><p>${name} ${pause.active?'hat das Spiel pausiert.':'möchte pausieren.'}</p><small>${pause.active?'Dein Spielstand bleibt erhalten.':'Der aktuelle Übergang wird noch abgeschlossen.'}</small>${resume?`<button class="hp-action" data-game-action="resume">${pause.active?'▶ Spiel fortsetzen':'Pause zurücknehmen'}</button>`:''}</section></div>`;
 }
+function showPhoneTimelineSync(message="Deine Karten werden erneut geladen …"){
+  ensurePhoneDesign();
+  const key=currentLobby?resultSession(currentLobby):"";
+  let playing=app.querySelector(".hp-playing");
+  if(!playing||playing.dataset.timelineSession!==key){
+    app.innerHTML=`<div class="hp hp-playing" data-timeline-session="${escapeHtml(key)}">${phoneHeader("SYNCHRONISIERUNG")}<div class="hp-content"><div class="hp-status wait"><div class="hp-disc" aria-hidden="true">♫</div><div><h2>Zeitstrahl wird geladen</h2><p>Deine Karten bleiben erhalten.</p></div></div></div></div>`;
+    playing=app.querySelector(".hp-playing");
+  }
+  const strip=playing.querySelector(".hp-timeline");
+  if(strip)delete strip.dataset.phoneSignature;
+  playing.querySelectorAll("button[data-game-action],.timeline-slot,#resolve-card").forEach(button=>button.disabled=true);
+  let banner=playing.querySelector(".hp-timeline-sync");
+  if(!banner){
+    banner=document.createElement("div");banner.className="hp-timeline-sync";
+    banner.innerHTML='<span role="status"></span><button type="button">Neu laden</button>';
+    playing.querySelector(".hp-content")?.prepend(banner);
+    banner.querySelector("button").onclick=()=>{void lobbyRefresh?.(true);};
+  }
+  banner.querySelector("span").textContent=message;
+}
 function renderPhoneGame() {
   const lobby = currentLobby;
   if (!lobby || !currentPlayer) return;
   if(window.MixModesUI.isQuiz(lobby)){window.MixModesUI.renderPhone(lobby);return;}
 
   const players = lobby.players || [];
+  if(lobby.status==="started"&&!classicTimelineComplete(lobby)){
+    showPhoneTimelineSync();
+    void lobbyRefresh?.(true);return;
+  }
+  if(lobby.status==="started"&&!players.some(p=>p.id===currentPlayer.id)){
+    showRemovedPage();return;
+  }
   const timelines = lobby.timelines || {};
   const playerIndex = lobby.current_player_index || 0;
   const activePlayer = players[playerIndex];
@@ -1835,7 +2025,7 @@ function renderPhoneGame() {
   const help=selected?(timeline.length===0?'Erste Karte':position===0?'Vor '+timeline[0].year:position===timeline.length?'Nach '+timeline[position-1].year:'Zwischen '+timeline[position-1].year+' und '+timeline[position].year):'Wähle eine Lücke in deiner Zeitleiste.';
   const phoneSignature=JSON.stringify([currentPlayer.id,key,tag,canPlace,selected,position,statusClass,title,detail,help,target,timeline,currentCard?.token_requested,currentCard?.token_vote,lobby.game_state?.token_balances,lobby.game_state?.pause]);
   if(oldStrip && oldStrip.dataset.phoneSignature===phoneSignature){window.HitsterMusicSettings?.syncGame(lobby,currentPlayer);return;}
-  app.innerHTML=`<div class="hp hp-playing">${phoneHeader(tag,tie).replace('</header>',`${tokensOn(lobby)?`<span class="hp-token-count" aria-label="Tokens">♫ ${tokenBalance(lobby,currentPlayer.id)}</span>`:''}<button type="button" class="hp-pause-button" data-game-action="pause" aria-label="Spiel pausieren" ${pauseRequested(lobby)?'disabled':''}>Ⅱ</button></header>`)}<div class="hp-content">
+  app.innerHTML=`<div class="hp hp-playing" data-timeline-session="${escapeHtml(resultSession(lobby))}">${phoneHeader(tag,tie).replace('</header>',`${tokensOn(lobby)?`<span class="hp-token-count" aria-label="Tokens">♫ ${tokenBalance(lobby,currentPlayer.id)}</span>`:''}<button type="button" class="hp-pause-button" data-game-action="pause" aria-label="Spiel pausieren" ${pauseRequested(lobby)?'disabled':''}>Ⅱ</button></header>`)}<div class="hp-content">
     <div class="hp-status ${statusClass} compact" role="status"><div><h2>${title}</h2>${detail?`<p>${detail}</p>`:''}</div></div>
     ${phoneTokenUI(lobby,isMyTurn,revealed)}
     <div class="hp-score"><strong>Dein Zeitstrahl</strong><span>${timeline.length} / ${target} Karten</span></div><div class="hp-bar"><i style="width:${Math.min(100,timeline.length/target*100)}%"></i></div>
@@ -1861,7 +2051,12 @@ function renderPhoneGame() {
 }
 
 function renderTimelineCard(song,index){
-  return `<article class="hp-song"><div class="hp-year">${escapeHtml(song.year)}</div>${window.HitsterCardQR.markup(song,"hp-cover")}<div class="hp-details"><div class="hp-artist">${escapeHtml(song.artist)}</div><div class="hp-title">${escapeHtml(song.title)}</div></div></article>`;
+  // Der Spotify-QR-Code ist Zusatzinformation. Fehler beim Erzeugen dürfen nie
+  // die Jahreszahl, den Titel oder den gesamten Zeitstrahl verschwinden lassen.
+  let cover='<div class="hp-cover hitster-qr-missing" aria-label="Spotify-QR-Code nicht verfügbar"><span>♫</span></div>';
+  try{cover=window.HitsterCardQR?.markup?.(song,"hp-cover")||cover;}
+  catch(error){console.warn("QR-Code konnte nicht erstellt werden:",error);}
+  return `<article class="hp-song"><div class="hp-year">${escapeHtml(song.year)}</div>${cover}<div class="hp-details"><div class="hp-artist">${escapeHtml(song.artist)}</div><div class="hp-title">${escapeHtml(song.title)}</div></div></article>`;
 }
 function renderTimelineSlot(position,selectedPosition,timeline){
   const placed=selectedPosition===position;
@@ -1901,7 +2096,8 @@ async function placeCardAt(position) {
     for(let i=0;i<5;i++){
       const lobby=await loadLobby(initial.code),card=lobby.current_card;
       if(!sameGame(initial,lobby)||lobby.status!=='started'||pauseRequested(lobby)||lobby.game_state?.intro_pending||getBoardTurnKey(lobby)!==key||lobby.players[lobby.current_player_index||0]?.id!==currentPlayer.id||!card||card.revealed)return;
-      if(!Number.isInteger(position)||position<0||position>(lobby.timelines?.[currentPlayer.id]||[]).length)return;
+      if(!classicTimelineComplete(lobby)){renderPhoneGame();return;}
+      if(!Number.isInteger(position)||position<0||position>lobby.timelines[currentPlayer.id].length)return;
       const updated=await guardedWrite(lobby,{current_card:{...card,position}});
       if(updated){currentLobby=updated;renderPhoneGame();return;}
     }
@@ -1934,9 +2130,11 @@ async function resolveCard() {
       return;
     }
 
-    const timelines = { ...(lobby.timelines || {}) };
-    const timeline = [...(timelines[currentPlayer.id] || [])];
+    if(!classicTimelineComplete(lobby)){renderPhoneGame();return;}
+    const timelines = { ...lobby.timelines };
+    const timeline = [...timelines[currentPlayer.id]];
     const position = card.position;
+    if(!Number.isInteger(position)||position<0||position>timeline.length){renderPhoneGame();return;}
     const year = Number(card.song.year);
 
     const previousSong = position > 0
@@ -2084,11 +2282,12 @@ function scheduleAutomaticNextTurn(board, turnKey) {
     if(voteOpen(currentLobby)||pauseActive(currentLobby)){delete board.dataset.autoNextTurnKey;return;}
     const ok = await nextTurn(turnKey);
     if (ok === false && isStillCurrent()) {
-      if (attempt < 3) {
-        setTimeout(() => advance(attempt + 1), 3000);
-      } else {
-        alert("Der automatische Spielerwechsel ist fehlgeschlagen. Bitte lade die Spielzentrale neu.");
-      }
+      // Nach einem Netzwerkfehler automatisch erneut versuchen. nextTurn
+      // liest und prüft den vollständigen Stand vor jedem Schreibversuch;
+      // dadurch kann derselbe Zug nicht versehentlich doppelt weitergehen.
+      void lobbyRefresh?.(false);
+      if(attempt>=3)connectionNotice("Spielerwechsel wird erneut versucht …");
+      setTimeout(() => advance(attempt + 1),Math.min(8000,2000+attempt*1000));
     }
   }
 
@@ -2107,7 +2306,16 @@ async function nextTurn(expectedTurnKey) {
     if (loadError) throw loadError;
     if (!lobby || lobby.status !== "started" || !lobby.current_card?.revealed ||
         getBoardTurnKey(lobby) !== expectedTurnKey || currentView !== "tablet-game" ||
-        currentPlayer || getBoardTurnKey(currentLobby) !== expectedTurnKey || voteOpen(lobby) || pauseActive(lobby)) return;
+        currentPlayer || getBoardTurnKey(currentLobby) !== expectedTurnKey) {
+      void lobbyRefresh?.(false);
+      return;
+    }
+    if(voteOpen(lobby)||pauseActive(lobby)){
+      const board=document.querySelector("#three-board");
+      if(board?.dataset.autoNextTurnKey===expectedTurnKey)delete board.dataset.autoNextTurnKey;
+      void lobbyRefresh?.(false);
+      return;
+    }
     const players = lobby.players || [];
     const deck = [...(lobby.game_deck || [])];
     const timelines = lobby.timelines || {};
@@ -2160,6 +2368,7 @@ async function nextTurn(expectedTurnKey) {
 
       if (error) throw error;
       if(!data?.length)throw new Error("Spielstand wurde gleichzeitig geändert.");
+      void lobbyRefresh?.(false);
     }
 
     if(gameState.finish_after_reveal){await finishGame();return;}
@@ -2319,6 +2528,7 @@ async function nextTurn(expectedTurnKey) {
 
     if (error) throw error;
       if(!data?.length)throw new Error("Spielstand wurde gleichzeitig geändert.");
+    void lobbyRefresh?.(false);
 
   } catch (error) {
     console.error(error);
