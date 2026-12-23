@@ -889,13 +889,13 @@
         <p style="font-size:12px;color:#aeb5c6;margin:0">Windows-Hilfe installieren oder auf die neue Version aktualisieren. Vor Spielstart hier aktivieren. Andere Chrome-Tabs koennen ebenfalls leiser werden.</p>
         <details data-audio-install>
           <summary style="cursor:pointer;color:#b8f36b;font-size:14px;font-weight:700;padding:8px 0">Erstinstallation auf diesem Laptop</summary>
-          <a class="hm-link" href="Hitster-Audio-Helper.ps1" download>1. Audio Helper herunterladen</a>
-          <p class="hm-note">2. Windows PowerShell über das Startmenü öffnen (keine Administratorrechte nötig). Den folgenden Befehl kopieren, in PowerShell einfügen und Enter drücken. Die heruntergeladene Datei muss unter diesem Namen im Download-Ordner liegen.</p>
-          <textarea class="hm-field" data-audio-install-command readonly rows="4" aria-label="PowerShell-Installationsbefehl" spellcheck="false" style="font:12px/1.5 monospace;box-sizing:border-box;resize:vertical;overflow-wrap:anywhere"></textarea>
+          <a class="hm-link" href="Music-Mix-Audio-Helper-v1.zip" download="Music-Mix-Audio-Helper-v1.zip">1. Audio Helper als ZIP herunterladen</a>
+          <p style="font-size:13px;line-height:1.45;margin:6px 0">2. Im Download-Ordner per Rechtsklick auf die ZIP „Alle extrahieren…“ wählen. Den vorgeschlagenen Ordner <b>Music-Mix-Audio-Helper-v1</b> beibehalten.</p>
+          <p style="font-size:13px;line-height:1.45;margin:6px 0">3. Windows PowerShell ohne Administratorrechte öffnen. Befehl kopieren, einfügen und Enter drücken. Er prüft die Datei vor der Installation.</p>
+          <textarea class="hm-field" data-audio-install-command readonly rows="3" aria-label="PowerShell-Installationsbefehl" spellcheck="false" style="font:12px/1.5 monospace;box-sizing:border-box;resize:vertical;overflow-wrap:anywhere"></textarea>
           <button type="button" class="hm-link" data-audio-copy>PowerShell-Befehl kopieren</button>
           <p class="hm-feedback" data-audio-copy-status role="status" aria-live="polite" style="margin:6px 0"></p>
-          <p class="hm-note">3. Installation mit J und Enter bestätigen. PowerShell schließen. Danach unten auf „Audio Helper starten“ klicken und gegebenenfalls die Browserabfrage erlauben. Nur einmal pro Windows-Benutzer nötig.</p>
-          <p class="hm-note">Falls die Datei anders heißt oder in einem anderen Ordner liegt, muss der Pfad im Befehl angepasst werden. Die Skriptausführungsrichtlinie wird nur für diesen PowerShell-Prozess geändert.</p>
+          <p style="font-size:13px;line-height:1.45;margin:6px 0">4. Mit J und Enter bestätigen. Danach „Audio Helper starten“ wählen und die Browserabfrage bestätigen. Die Skriptrichtlinie gilt nur für den gestarteten PowerShell-Prozess.</p>
         </details>
         <button type="button" class="hm-link" data-audio-launch>Audio Helper starten</button>
         <button type="button" class="hm-link" data-audio-stop>Audio Helper beenden</button>
@@ -905,7 +905,7 @@
       if(audioHelper.ready)audioLabel(audioHelper.pauseSupported?'Audio Helper verbunden – Fade-out und Pause aktiv.':'Audio Helper verbunden – Fade-out aktiv.');
       const installCommand=audioPanel.querySelector('[data-audio-install-command]');
       const copyStatus=audioPanel.querySelector('[data-audio-copy-status]');
-      installCommand.value=String.raw`powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\Downloads\Hitster-Audio-Helper.ps1"`;
+      installCommand.value=String.raw`$file = "$HOME\Downloads\Music-Mix-Audio-Helper-v1\Hitster-Audio-Helper.ps1"; if (!(Test-Path -LiteralPath $file -PathType Leaf)) { Write-Warning 'Datei fehlt. ZIP in den angegebenen Download-Ordner entpacken und Ordnernamen pruefen.' } elseif ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -ne '20510417B165D24DCA1DF983C5B287D983FBE9DEDED404C286ED73559C63FE7F') { Write-Warning 'Datei weicht vom Original ab. Bitte ZIP erneut herunterladen und entpacken.' } else { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$file" }`;
       audioPanel.querySelector('[data-audio-copy]').onclick=async()=>{
         try {
           await navigator.clipboard.writeText(installCommand.value);
