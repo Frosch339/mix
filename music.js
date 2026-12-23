@@ -5,9 +5,9 @@
   const TOKEN_MARGIN_MS = 60_000;
   // Regulärer Spielerwechsel: separate Ruhephase nach dem Beenden des alten Titels.
   // Die Zeiten betreffen Browserbefehle, nicht den tatsächlichen Spotify-Audiostart.
-  const QUIET_TRACK_DELAY = 2450;
-  const QUIET_CENTER_DELAY = 1250;
-  const NEXT_TRACK_DELAY = 3150;
+  const QUIET_TRACK_DELAY = 1600;
+  const QUIET_CENTER_DELAY = 900;
+  const NEXT_TRACK_DELAY = 2300;
   const IPAD_TRACK_DELAY = 600;
   const IPAD_CENTER_DELAY = 1400;
   function getTurnTiming(playbackMode, lobby) {

@@ -991,7 +991,7 @@ window.init3DBoard = function (container) {
   // Zeiten relativ zum neuen Spielzug; Spotify meldet keinen echten Songstart.
   const EQ_FADE_MS = 1600;
   const EQ_CENTER_ENTRY_MS = 900;
-  const EQ_SONG_DELAY_MS = 3150;
+  const EQ_SONG_DELAY_MS = 2300;
   const EQ_FIRST_SONG_DELAY_MS = 1500;
   const EQ_REST = .15;
   const EQ_READY = .25;
