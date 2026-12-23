@@ -5,10 +5,12 @@
   const TOKEN_MARGIN_MS = 60_000;
   // Regulärer Spielerwechsel: separate Ruhephase nach dem Beenden des alten Titels.
   // Die Zeiten betreffen Browserbefehle, nicht den tatsächlichen Spotify-Audiostart.
-  const QUIET_TRACK_DELAY = 1600;
-  const QUIET_CENTER_DELAY = 900;
-  const NEXT_TRACK_DELAY = 2300;
-  const IPAD_TRACK_DELAY = 600;
+  const FIRST_TRACK_DELAY = 500;
+  const RECOVERY_TRACK_DELAY = 1500;
+  const QUIET_TRACK_DELAY = 750;
+  const QUIET_CENTER_DELAY = 500;
+  const NEXT_TRACK_DELAY = 1750;
+  const IPAD_TRACK_DELAY = 350;
   const IPAD_CENTER_DELAY = 1400;
   function getTurnTiming(playbackMode, lobby) {
     if (playbackMode === "window" && lobby && webNextTiming?.key === windowTrackKey(lobby)) {
@@ -521,7 +523,7 @@
         playingDevice = device.id;
         if (latest?.key === key && latest.status === 'started') report('♫ Wiedergabebefehl angenommen.');
       });
-    }, first||recovery ? 1500 : NEXT_TRACK_DELAY);
+    }, first ? FIRST_TRACK_DELAY : recovery ? RECOVERY_TRACK_DELAY : NEXT_TRACK_DELAY);
   }
   // Separates Spotify-Fenster ausschließlich auf der Spielzentrale.
   // Kein SDK, kein Zugriff auf den Spotify-Seiteninhalt und keine Web-API.
@@ -627,7 +629,7 @@
     if(h.turn===key)return;
     const first=h.turn===null, quiet=!first&&h.stoppedKey===h.turn,recovery=musicRecovery(h.turn,key);
     finishHelperInterlude(false);h.stoppedKey=null;h.turn=key;clearTimeout(h.timer);
-    const delay=lobby.game_state?.quiz?450:first||recovery?1500:quiet?QUIET_TRACK_DELAY:IPAD_TRACK_DELAY;
+    const delay=lobby.game_state?.quiz?450:first?FIRST_TRACK_DELAY:recovery?RECOVERY_TRACK_DELAY:quiet?QUIET_TRACK_DELAY:IPAD_TRACK_DELAY;
     h.nextTiming=quiet?{key,songAt:performance.now()+delay}:null;
     h.timer=setTimeout(()=>{
       h.timer=null;
@@ -1030,7 +1032,7 @@
     webEarlyFade = null;
     webTurnKey = key;
     clearTimeout(webTimer);
-    const delay = lobby.game_state?.quiz ? 450 : first||recovery ? 1500 : quiet ? QUIET_TRACK_DELAY : early ? Math.max(0, NEXT_TRACK_DELAY - (performance.now() - early.at)) : NEXT_TRACK_DELAY;
+    const delay = lobby.game_state?.quiz ? 450 : first ? FIRST_TRACK_DELAY : recovery ? RECOVERY_TRACK_DELAY : quiet ? QUIET_TRACK_DELAY : early ? Math.max(0, NEXT_TRACK_DELAY - (performance.now() - early.at)) : NEXT_TRACK_DELAY;
     webNextTiming = (early||quiet) ? { key, songAt:performance.now() + delay, centerDelay:quiet?QUIET_CENTER_DELAY:0 } : null;
     if(!lobby.game_state?.quiz && !first && !recovery && !early && !quiet && webAvailable()) audioFade();
     webTimer = setTimeout(() => {
