@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <title>Music Mix</title>
+  <title>Music Mix · Vollbild 25</title>
 
   <link rel="stylesheet" href="style.css?v=3">
   <link id="hitster-copper-design" rel="stylesheet" href="kupfer-design.css?v=3">
@@ -21,6 +21,35 @@
   }
   </script>
   
+<style id="music-mix-viewport-25">
+/* Der klassische Spielbereich folgt direkt den Fensterkanten. */
+body.board-active #app:has(> #three-board),
+body.board-active #app > #three-board {
+  position:fixed !important;
+  inset:0 !important;
+  width:auto !important;
+  height:auto !important;
+  min-width:0 !important;
+  min-height:0 !important;
+  max-width:none !important;
+  max-height:none !important;
+  aspect-ratio:auto !important;
+  margin:0 !important;
+  padding:0 !important;
+  border:0 !important;
+  box-sizing:border-box !important;
+  overflow:hidden !important;
+}
+body.board-active #app > #three-board > .ntb-root {
+  position:absolute !important;
+  inset:0 !important;
+  width:100% !important;
+  height:100% !important;
+  max-width:none !important;
+  max-height:none !important;
+  box-sizing:border-box !important;
+}
+</style>
 </head>
 
 <body>
@@ -55,7 +84,7 @@
   <script src="card-qr.js?v=1"></script>
 
   <!-- Three.js – 3D-Spielwelt -->
-  <script type="module" src="3d-board.js?v=24"></script>
+  <script type="module" src="3d-board.js?v=vollbild-25"></script>
 
   <!-- Eigener Spielcode -->
   <script src="songs.js?v=1002-2"></script>

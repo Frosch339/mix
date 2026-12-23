@@ -17,15 +17,17 @@ window.init3DBoard = function (container) {
   }
   if (currentResizeHandler) {
     window.removeEventListener("resize", currentResizeHandler);
+  document.removeEventListener("fullscreenchange", currentResizeHandler);
+  document.removeEventListener("webkitfullscreenchange", currentResizeHandler);
     currentResizeHandler = null;
   }
 
   if (currentArenaObserver) { currentArenaObserver.disconnect(); currentArenaObserver = null; }
   container.classList.add("copper", "decorated");
-  const viewport = container.parentElement;
+  let previousWidth = 0, previousHeight = 0;
   function fitArenaFrame() {
-    if (!container.isConnected || !viewport) return false;
-    const w=viewport.clientWidth, h=viewport.clientHeight;
+    if (!container.isConnected) return false;
+    const w=container.clientWidth, h=container.clientHeight;
     if (!w || !h) return false;
     // F11, Vollbild-Button und Fensterwechsel ändern die nutzbare Fläche.
     const arenaAspect=w/h;
@@ -40,9 +42,11 @@ window.init3DBoard = function (container) {
     container.dataset.arenaLayout = arenaAspect>=1 &&
       (arenaAspect<=1.68 || (compactTouchPanel && arenaAspect<=1.90))
       ? "compact" : "wide";
-    const widthCss=w+"px", heightCss=h+"px";
-    const changed=container.style.width!==widthCss || container.style.height!==heightCss;
-    container.style.width=widthCss; container.style.height=heightCss;
+    const changed = w !== previousWidth || h !== previousHeight;
+    if (!changed) return false;
+    previousWidth = w;
+    previousHeight = h;
+    const heightCss = h+"px";
     container.dataset.arenaAspect=String(arenaAspect);
     container.style.setProperty("--arena-h",heightCss);
     return changed;
@@ -2291,12 +2295,14 @@ window.init3DBoard = function (container) {
     if (isResolving) fitRevealedCenterText();
   };
   window.addEventListener("resize", currentResizeHandler);
-  if (typeof ResizeObserver === "function" && viewport) {
+  document.addEventListener("fullscreenchange", currentResizeHandler);
+  document.addEventListener("webkitfullscreenchange", currentResizeHandler);
+  if (typeof ResizeObserver === "function") {
     currentArenaObserver = new ResizeObserver(() => {
       if (!container.isConnected) { currentArenaObserver?.disconnect(); return; }
       if (fitArenaFrame()) currentResizeHandler();
     });
-    currentArenaObserver.observe(viewport);
+    currentArenaObserver.observe(container);
   }
   fitArenaFrame();
   renderAll();
