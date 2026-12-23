@@ -180,3 +180,5 @@ body:has(#mm-board){margin:0!important;padding:0!important;overflow:hidden!impor
 .mm-compare-card.open{width:min(100%,36vh,300px);height:min(29vh,235px)}
 .mm-compare-card.open :is(.mm-track-artist,.mm-track-title){-webkit-line-clamp:3;overflow-wrap:break-word}
 @media(max-height:650px){.mm-compare-card.open{height:25vh;width:min(100%,34vh,275px)}.mm-compare-inner{gap:3px;padding:7px}.mm-compare-year{font-size:4.7vh}}
+
+.mm-score.mm-spectator{opacity:.55}.mm-score b{white-space:nowrap}

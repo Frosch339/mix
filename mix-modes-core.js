@@ -50,6 +50,46 @@
     reserve.sort((a,b)=>order.get(historyKey(b))-order.get(historyKey(a)));
     return [...reserve,...shuffle(fresh,random)];
   }
+  // Platzierungsblöcke sind geordnet und werden nur innerhalb eines Blocks
+  // weiter aufgeteilt. Ein Stechen um Platz 3/4 kann Platz 1/2 nicht verändern.
+  const scoreOf=(scores,id)=>Number(scores?.[id])||0;
+  function placementGroups(ids,scores){
+    const ordered=[...ids].sort((a,b)=>scoreOf(scores,b)-scoreOf(scores,a));
+    const groups=[];
+    for(const id of ordered){
+      const last=groups[groups.length-1];
+      if(last&&scoreOf(scores,last[0])===scoreOf(scores,id))last.push(id);
+      else groups.push([id]);
+    }
+    return groups;
+  }
+  function placementInfo(groups){
+    let start=1;
+    for(const group of groups||[]){
+      if(group.length>1)return {ids:group,start,end:start+group.length-1};
+      start+=group.length;
+    }
+    return null;
+  }
+  function splitPlacementGroup(groups,scores){
+    const index=groups.findIndex(group=>group.length>1);
+    if(index<0)return groups;
+    return [...groups.slice(0,index),...placementGroups(groups[index],scores),...groups.slice(index+1)];
+  }
+  function lotPlacements(groups,random=Math.random){
+    return groups.flatMap(group=>shuffle(group,random).map(id=>[id]));
+  }
+  function finalRanking(players,groups,scores,baseScores=scores){
+    const names=new Map(players.map(p=>[p.id,p.name]));
+    return groups.flat().map((id,i)=>({
+      player_id:id,name:names.get(id)||"Spieler",place:i+1,cards:scoreOf(scores,id),
+      regular_cards:scoreOf(baseScores,id),tiebreak_points:Math.max(0,scoreOf(scores,id)-scoreOf(baseScores,id))
+    }));
+  }
+  function participants(lobby){
+    const group=lobby.game_state?.phase==="tiebreak"?placementInfo(lobby.game_state.placement_groups):null;
+    return group?lobby.players.filter(p=>group.ids.includes(p.id)):lobby.players;
+  }
   const phase=(q,stage,duration,now)=>({...q,stage,since:now,endsAt:now+duration});
   const playCard=(song,playerId)=>({song,player_id:playerId,position:null,revealed:false,correct:null});
   const silentCard=card=>({...card,revealed:true});
@@ -108,7 +148,7 @@
   }
   function afterDuelMiss(lobby,q,id,now,why){
     q=failDuel(q,id,now,why);
-    if(q.locked.length>=lobby.players.length||q.buzzRemaining<1000)
+    if(q.locked.length>=participants(lobby).length||q.buzzRemaining<1000)
       return resolve(lobby,now,q);
     return change(lobby,phase(q,"buzz",q.buzzRemaining,now));
   }
@@ -125,7 +165,7 @@
       const patch=change(lobby,phase(q,q.stage,Math.max(250,paused.remaining||0),now));
       delete patch.game_state.pause;return patch;
     }
-    if(paused)return null;
+    if(paused||!participants(lobby).some(p=>p.id===id))return null;
     // Der Spielstand ist maßgeblich; die Spielzentrale schließt die Runde zu ihrem Termin.
     // Einzelne Geräteuhren werden nicht für die Reihenfolge der Buzzer genutzt.
     if(action==="year"&&q.mode==="nearest"&&q.stage==="guess"&&!own(q.answers,id)){
@@ -154,7 +194,7 @@
     return null;
   }
   function resolve(lobby,now,q=lobby.game_state.quiz){
-    const qu=q.question,ids=lobby.players.map(p=>p.id);
+    const qu=q.question,ids=participants(lobby).map(p=>p.id);
     let summary={answers:{},winners:[],correct:q.mode==="compare"?(Number(qu.a.year)<Number(qu.b.year)?"a":"b"):q.mode==="nearest"?Number(qu.a.year):qu.correctIndex};
     if(q.mode==="nearest"){
       for(const id of ids){const val=q.answers[id];summary.answers[id]=own(q.answers,id)?{value:val,diff:Math.abs(val-summary.correct),points:0}: {value:null,diff:null,points:0};}
@@ -178,11 +218,16 @@
   function due(lobby,now=Date.now()){
     if(lobby.status!=="started"||lobby.game_state?.pause)return false;
     const q=lobby.game_state?.quiz;if(!q)return false;
-    return now>=q.endsAt||(["guess","choose"].includes(q.stage)&&lobby.players.every(p=>own(q.answers,p.id)));
+    return now>=q.endsAt||(["guess","choose"].includes(q.stage)&&participants(lobby).every(p=>own(q.answers,p.id)));
+  }
+  function finishQuiz(lobby,q,now,groups,baseScores,lot=false){
+    const ranking=finalRanking(lobby.players,groups,q.scores,baseScores);
+    return change(lobby,phase(q,"finished",0,now),{status:"finished",current_card:null},
+      {phase:"finished",placement_groups:groups,placement_base_scores:baseScores,placement_lot:lot,ranking,winners:ranking.slice(0,1).map(r=>r.player_id)});
   }
   function advance(lobby,now=Date.now(),random=Math.random){
     if(!due(lobby,now))return null;
-    const q=lobby.game_state.quiz,player=lobby.players[0].id;
+    const q=lobby.game_state.quiz,player=participants(lobby)[0]?.id||lobby.players[0].id;
     switch(q.stage){
       case "intro":return change(lobby,phase(q,"prepare",MS.prepare,now),{current_card:playCard(q.question.a,player)});
       case "prepare":return change(lobby,phase(q,q.mode==="nearest"?"guess":q.mode==="duel"?"buzz":"clip-a",q.mode==="nearest"?MS.guess:q.mode==="duel"?MS.buzz:MS.clip,now));
@@ -197,20 +242,32 @@
       case "choose":case "fade-result":return resolve(lobby,now);
       case "reveal":return change(lobby,fade(q,"reveal-fade",now),{current_card:silentCard(lobby.current_card)});
       case "reveal-fade":{
-        if(lobby.round_number>=q.total){
-          const ranking=lobby.players.map(p=>({player_id:p.id,name:p.name,cards:q.scores[p.id]||0})).sort((a,b)=>b.cards-a.cards);
-          return change(lobby,phase(q,"finished",0,now),{status:"finished",current_card:null},{phase:"finished",ranking,winners:ranking.filter(r=>r.cards===ranking[0].cards).map(p=>p.player_id)});
+        if(lobby.round_number>=q.total||lobby.game_state.phase==="tiebreak"){
+          const state=lobby.game_state, continuing=state.phase==="tiebreak"&&Array.isArray(state.placement_groups);
+          const baseScores=continuing?state.placement_base_scores:{...q.scores};
+          const groups=continuing?splitPlacementGroup(state.placement_groups,q.scores):placementGroups(lobby.players.map(p=>p.id),q.scores);
+          if(!placementInfo(groups))return finishQuiz(lobby,q,now,groups,baseScores);
+          return change(lobby,phase(q,"interlude",MS.interlude,now),{},
+            {phase:"tiebreak",placement_groups:groups,placement_base_scores:baseScores,tiebreak_round:continuing?(state.tiebreak_round||1)+1:1});
         }
         return change(lobby,phase(q,"interlude",MS.interlude,now));
       }
       case "interlude":{
         const deck=[...lobby.game_deck], round=lobby.round_number+1;
-        const next=freshRound(q.mode,q.total,q.scores,deck,round,now,random);
+        let next;
+        try{next=freshRound(q.mode,q.total,q.scores,deck,round,now,random);}
+        catch(error){
+          // Nur wenn kein spielbarer weiterer Song/keine gültige Frage mehr
+          // möglich ist: noch offene Blöcke per Los, bereits feste Plätze bleiben.
+          if(lobby.game_state.phase!=="tiebreak"||!Array.isArray(lobby.game_state.placement_groups)||
+            !["Keine weiteren Songs vorhanden.","Keine zwei Songs mit unterschiedlichen Jahren verfügbar.","Zu wenige unterschiedliche Antwortmöglichkeiten."].includes(error.message))throw error;
+          return finishQuiz(lobby,q,now,lotPlacements(lobby.game_state.placement_groups,random),lobby.game_state.placement_base_scores,true);
+        }
         return change(lobby,next,{round_number:round,game_deck:deck,current_card:playCard(next.question.a,player)},{recent_song_keys:recentHistory(lobby.game_state.recent_song_keys,[next.question.a,next.question.b])});
       }
       default:return null;
     }
   }
   function count(q){return Object.keys(q.answers||{}).length;}
-  return {MODES,MS,known,pool,recentHistory,variedDeck,create,act,due,advance,editable,isPlaying,signature,sameTurn,count,own};
+  return {MODES,MS,known,pool,recentHistory,variedDeck,placementGroups,placementInfo,splitPlacementGroup,lotPlacements,finalRanking,participants,create,act,due,advance,editable,isPlaying,signature,sameTurn,count,own};
 });

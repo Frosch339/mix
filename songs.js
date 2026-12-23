@@ -6999,5 +6999,19 @@ window.songs = [
     "title": "My Girl",
     "year": 1964,
     "spotifyId": "745H5CctFr12Mo7cqa1BMH"
+  },
+  {
+    "id": 1001,
+    "artist": "Belinda Carlisle",
+    "title": "Leave a Light On",
+    "year": 1989,
+    "spotifyId": "7vJz53OhSGMIxLlwhfwqzu"
+  },
+  {
+    "id": 1002,
+    "artist": "Felix Muhr",
+    "title": "Bochforöön",
+    "year": 2026,
+    "spotifyId": "1ldtLpjRRHQApybmcgaDya"
   }
 ];

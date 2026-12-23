@@ -21,7 +21,10 @@
   const phaseLabel=q=>({intro:"Mach dich bereit",prepare:"Nächster Song",guess:"Schätzrunde",buzz:"Buzzer frei", "duel-answer":"Antwort läuft","clip-a":"Song A", "fade-a":"Song A endet",gap:"Kurze Pause","prepare-b":"Song B", "clip-b":"Song B","fade-b":"Song B endet",choose:"Entscheide dich","fade-result":"Auswertung",reveal:"Auflösung","reveal-fade":"Auflösung",interlude:"Nächste Runde",finished:"Spiel beendet"}[q.stage]||"");
   const taskLabel=q=>q.question.task==="title"?"Titel":"Interpret";
   const taskObject=q=>q.question.task==="title"?"Titel":"Interpreten";
-  const ids=lobby=>lobby.players.map(p=>p.id);
+  const participants=lobby=>core.participants(lobby);
+  const ids=lobby=>participants(lobby).map(p=>p.id);
+  const tie=lobby=>lobby.game_state?.phase==="tiebreak";
+  const roundLabel=lobby=>tie(lobby)?("STECHEN · "+placementLabel(lobby)):("RUNDE "+lobby.round_number+" / "+quiz(lobby).total);
   const ownAnswer=(lobby,id)=>core.own(quiz(lobby).answers,id);
   const allSubmitted=lobby=>core.count(quiz(lobby));
   function audio(lobby){
@@ -129,7 +132,7 @@
     const fraction=Math.max(0,Math.min(1,left(lobby)/Math.max(1,q.endsAt-q.since)));
     document.querySelectorAll("[data-mm-time]").forEach(el=>el.textContent=String(seconds).padStart(2,"0"));
     document.querySelectorAll("[data-mm-progress]").forEach(el=>el.style.setProperty("--mm-progress",fraction));
-    document.querySelectorAll("[data-mm-count]").forEach(el=>el.textContent=allSubmitted(lobby)+" / "+lobby.players.length);
+    document.querySelectorAll("[data-mm-count]").forEach(el=>el.textContent=allSubmitted(lobby)+" / "+participants(lobby).length);
     if(onBoard()&&core.due(lobby))void step();
     if(Date.now()-lastSync>2200){lastSync=Date.now();void refresh();}
   }
@@ -143,19 +146,23 @@
   function songLine(song){return `<div class="mm-track"><div class="mm-track-artist">${esc(song.artist)}</div><div class="mm-track-title">${esc(song.title)}</div></div>`;}
   function resultTiles(lobby){
     const q=quiz(lobby),sum=q.summary;if(!sum)return "";
-    return `<div class="mm-result-grid" style="--cols:${Math.min(4,lobby.players.length)}">${lobby.players.map(p=>{
+    const eligible=participants(lobby);
+    return `<div class="mm-result-grid" style="--cols:${Math.min(4,eligible.length)}">${eligible.map(p=>{
       const a=sum.answers[p.id], points=a?.points||0, val=q.mode==="nearest"?(a?.value===null?"–":a?.value):q.mode==="compare"?(a?.value?.toUpperCase()||"–"):a?.result==="correct"?"Richtig":a?.result==="wrong"?"Falsch":a?.result==="timeout"?"Zeit abgelaufen":"–";
       const sub=q.mode==="nearest"&&a?.diff!==null?(a.diff===0?"Exakt":Math.abs(a.diff)+" Jahre daneben"):q.mode==="compare"?(a?.value?"Song "+a.value.toUpperCase():"Keine Antwort"):q.mode==="duel"&&a?.value!==null?String(q.question.choices[a.value]||""):"";
       return `<div class="mm-result-tile ${points?"won":""}"><small>${esc(p.name)}</small><strong>${esc(val)}</strong><span>${esc(sub)}</span><b>${points?"+"+points+" Pkt.":"0 Pkt."}</b></div>`;
     }).join("")}</div>`;
   }
   function scoreStrip(lobby){
-    const q=quiz(lobby), top=Math.max(0,...Object.values(q.scores));
+    const q=quiz(lobby), eligible=new Set(ids(lobby));
     return lobby.players.map((p,i)=>{
       const points=q.scores[p.id]||0,has=ownAnswer(lobby,p.id),locked=q.locked?.includes(p.id),buzz=q.buzzer===p.id;
       const won=displayStage(q)==="reveal"&&(q.summary?.answers[p.id]?.points||0)>0;
-      const status=displayStage(q)==="reveal"?won?"+"+q.summary.answers[p.id].points:"":q.mode==="duel"?buzz?"Am Buzzer":locked?"Versuch vorbei":"":has?"Bereit":"";
-      return `<div class="mm-score ${won?"won":""} ${buzz?"buzzed":""}" style="--player:${["#e2b27a","#87cee8","#d2b3f4","#9fdab7","#f2aaab","#c9c5eb","#e2d991","#8fc5ba"][i%8]}"><div class="mm-avatar">${esc(Array.from(p.name||"?")[0].toUpperCase())}</div><div class="mm-score-text"><strong>${esc(p.name)}</strong><small>${status||"&nbsp;"}</small></div><b>${points}</b></div>`;
+      const group=tie(lobby)?lobby.game_state.placement_groups?.find(g=>g.includes(p.id)):null;
+      const status=!eligible.has(p.id)?(group?.length===1?"Platziert":"Wartet"):displayStage(q)==="reveal"?won?"+"+q.summary.answers[p.id].points:"":q.mode==="duel"?buzz?"Am Buzzer":locked?"Versuch vorbei":"":has?"Bereit":"";
+      const base=lobby.game_state.placement_base_scores?.[p.id],extra=base==null?0:points-base;
+      const score=tie(lobby)&&base!=null?String(base)+(extra?" (+"+extra+")":""):points;
+      return `<div class="mm-score ${won?"won":""} ${buzz?"buzzed":""} ${eligible.has(p.id)?"":"mm-spectator"}" style="--player:${["#e2b27a","#87cee8","#d2b3f4","#9fdab7","#f2aaab","#c9c5eb","#e2d991","#8fc5ba"][i%8]}"><div class="mm-avatar">${esc(Array.from(p.name||"?")[0].toUpperCase())}</div><div class="mm-score-text"><strong>${esc(p.name)}</strong><small>${status||"&nbsp;"}</small></div><b>${score}</b></div>`;
     }).join("");
   }
   function comparisonCard(song,letter,active,reveal,correct){
@@ -163,7 +170,7 @@
   }
   function boardBody(lobby){
     const q=quiz(lobby),s=q.stage,qu=q.question, r=displayStage(q)==="reveal";
-    if(s==="interlude")return `<div class="mm-intro mm-enter"><div class="mm-intro-emblem">♫</div><h1>Nächste Runde</h1><p>Runde ${lobby.round_number+1} / ${q.total}</p></div>`;
+    if(s==="interlude")return `<div class="mm-intro mm-enter"><div class="mm-intro-emblem">♫</div><h1>${tie(lobby)?"Stechrunde":"Nächste Runde"}</h1><p>${tie(lobby)?esc(placementLabel(lobby))+" · "+esc(participants(lobby).map(p=>p.name).join(" & ")):("Runde "+(lobby.round_number+1)+" / "+q.total)}</p></div>`;
     if(s==="intro"){
       return `<div class="mm-intro mm-enter"><div class="mm-intro-emblem">${q.mode==="nearest"?"19<span>··</span>":q.mode==="duel"?"♫":"A <small>vs</small> B"}</div><h1>${esc(core.MODES[q.mode].label)}</h1><p>${esc(core.MODES[q.mode].hint)}</p><p class="mm-intro-rounds">${q.total} Runden · ${lobby.players.length} Spieler</p></div>`;
     }
@@ -200,7 +207,7 @@
       board.classList.toggle("mm-duel-claimed",q.stage==="duel-answer");
     }
     board.classList.toggle("mm-listening",core.isPlaying(q));
-    board.querySelector(".mm-round-number").innerHTML=`<small>RUNDE</small><strong>${lobby.round_number} / ${q.total}</strong>`;
+    board.querySelector(".mm-round-number").innerHTML=tie(lobby)?`<small>STECHEN</small><strong>${esc(placementLabel(lobby))}</strong>`:`<small>RUNDE</small><strong>${lobby.round_number} / ${q.total}</strong>`;
     const footer=board.querySelector(".mm-scores"), scores=scoreStrip(lobby);
     if(footer.dataset.signature!==scores){footer.dataset.signature=scores;footer.innerHTML=scores;footer.style.setProperty("--score-cols",Math.min(4,lobby.players.length));}
     const pause=board.querySelector(".mm-pause");
@@ -214,8 +221,12 @@
   }
   function phoneContent(lobby,id){
     const q=quiz(lobby),s=q.stage,qu=q.question,answered=ownAnswer(lobby,id),p=ids(lobby);
+    if(tie(lobby)&&!p.includes(id)){
+      const group=lobby.game_state.placement_groups?.find(g=>g.includes(id));
+      return `<div class="mm-phone-message"><div class="mm-phone-disc">♫</div><h2>${group?.length===1?"Dein Platz steht fest":"Du wartest auf dein Stechen"}</h2><p>Aktuell: ${esc(placementLabel(lobby))}.</p></div>`;
+    }
     if(s==="intro")return `<div class="mm-phone-message"><strong>${esc(core.MODES[q.mode].label)}</strong><p>${esc(core.MODES[q.mode].hint)}</p><p>Mach dich bereit.</p></div>`;
-    if(s==="interlude")return `<div class="mm-phone-message"><div class="mm-phone-disc">♫</div><h2>Nächste Runde</h2><p>Gleich geht’s weiter.</p></div>`;
+    if(s==="interlude")return `<div class="mm-phone-message"><div class="mm-phone-disc">♫</div><h2>${tie(lobby)?"Deine Stechrunde":"Nächste Runde"}</h2><p>Gleich geht’s weiter.</p></div>`;
     if(displayStage(q)==="reveal"){
       const a=q.summary.answers[id],points=a?.points||0;
       const subtitle=q.mode==="nearest"?(a?.value===null?"Keine Schätzung abgegeben":`Deine Schätzung: ${a.value} · ${a.diff===0?"exakt":a.diff+" Jahre daneben"}`):q.mode==="compare"?(a?.value?"Deine Wahl: Song "+a.value.toUpperCase():"Keine Antwort"):a?.result==="correct"?"Richtig erkannt!":a?.result==="wrong"?"Leider falsch.":a?.result==="timeout"?"Zeit abgelaufen.":"Kein Buzzer-Versuch.";
@@ -248,12 +259,12 @@
     ensurePhoneDesign();
     const draftKey=session(lobby)+"|"+lobby.round_number;
     if(phoneDraftKey!==draftKey){phoneDraftKey=draftKey;phoneDraft="";phoneError="";}
-    const sig=JSON.stringify([draftKey,displayStage(q),q.buzzer,q.locked,q.attempts?.[id],q.answers?.[id],q.scores[id],q.summary?.answers?.[id],lobby.game_state.pause]);
+    const sig=JSON.stringify([draftKey,displayStage(q),q.buzzer,q.locked,q.attempts?.[id],q.answers?.[id],q.scores[id],q.summary?.answers?.[id],lobby.game_state.pause,lobby.game_state.phase,lobby.game_state.placement_groups]);
     let phone=document.querySelector("#mm-phone");
     if(!phone||phoneSignature!==sig){
       phoneSignature=sig;
       const canPause=core.editable(q)&&!isPaused(lobby);
-      app.innerHTML=`<div id="mm-phone" class="hp mm-phone mm-${q.mode}">${phoneHeader("RUNDE "+lobby.round_number+" / "+q.total).replace("</header>",`<button type="button" class="hp-pause-button" data-mm-action="pause" aria-label="Spiel pausieren" ${canPause?"":"disabled"}>Ⅱ</button></header>`)}<div class="mm-phone-top"><span>${esc(core.MODES[q.mode].label)}</span><strong>${q.scores[id]||0} Pkt.</strong></div><div class="mm-phone-timer" data-mm-progress><i></i><b data-mm-time>00</b></div><main class="mm-phone-main">${phoneContent(lobby,id)}</main><footer class="mm-phone-footer"><p class="mm-phone-error" hidden></p><p class="mm-connection" hidden>Verbindung wird überprüft …</p>${["guess","choose"].includes(q.stage)?'<small><span data-mm-count>0</span> Antworten</small>':""}</footer>${isPaused(lobby)?`<div class="mm-phone-pause"><div><div class="mm-pause-icon">Ⅱ</div><h2>Spiel pausiert</h2><p>${esc(name(lobby,lobby.game_state.pause.by))} hat pausiert.</p>${mayResume(lobby,currentPlayer)?button("resume","Spiel fortsetzen"):""}</div></div>`:""}</div>`;
+      app.innerHTML=`<div id="mm-phone" class="hp mm-phone mm-${q.mode}">${phoneHeader(esc(roundLabel(lobby)),tie(lobby)).replace("</header>",`<button type="button" class="hp-pause-button" data-mm-action="pause" aria-label="Spiel pausieren" ${canPause?"":"disabled"}>Ⅱ</button></header>`)}<div class="mm-phone-top"><span>${esc(core.MODES[q.mode].label)}</span><strong>${q.scores[id]||0} Pkt.</strong></div><div class="mm-phone-timer" data-mm-progress><i></i><b data-mm-time>00</b></div><main class="mm-phone-main">${phoneContent(lobby,id)}</main><footer class="mm-phone-footer"><p class="mm-phone-error" hidden></p><p class="mm-connection" hidden>Verbindung wird überprüft …</p>${["guess","choose"].includes(q.stage)?'<small><span data-mm-count>0</span> Antworten</small>':""}</footer>${isPaused(lobby)?`<div class="mm-phone-pause"><div><div class="mm-pause-icon">Ⅱ</div><h2>Spiel pausiert</h2><p>${esc(name(lobby,lobby.game_state.pause.by))} hat pausiert.</p>${mayResume(lobby,currentPlayer)?button("resume","Spiel fortsetzen"):""}</div></div>`:""}</div>`;
       phone=document.querySelector("#mm-phone");
       phone.querySelectorAll("[data-mm-action]").forEach(b=>b.onclick=()=>action(b.dataset.mmAction,b.dataset.mmValue));
       const form=phone.querySelector("#mm-year-form");

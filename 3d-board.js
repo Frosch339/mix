@@ -1138,6 +1138,7 @@ window.init3DBoard = function (container) {
   let currentRound = 1;
   let currentPhase = "normal";
   let currentTiebreakRound = 1;
+  let currentTiebreakPlacement = "", lastTiebreakPlacement = "";
   const timelineFocus = new Map();
 
   let currentGuessCard = null;
@@ -1192,9 +1193,9 @@ window.init3DBoard = function (container) {
   function renderTopBar() {
     const tie = currentPhase === "tiebreak";
     roundBadge.classList.toggle("ntb-tiebreak", tie);
-    roundBadge.querySelector(".ntb-badge-label").textContent = tie ? "Stechrunde" : "Runde";
+    roundBadge.querySelector(".ntb-badge-label").textContent = tie ? "Stechen" : "Runde";
     roundBadge.querySelector(".ntb-badge-icon").textContent = tie ? "★" : "♫";
-    roundTextEl.textContent = String(tie ? currentTiebreakRound : currentRound);
+    roundTextEl.textContent = tie ? (currentTiebreakPlacement||String(currentTiebreakRound)) : String(currentRound);
     goalTextEl.textContent = `${maxGoalCards} Karten`;
 
     const count = Math.max(1, currentPlayerCount);
@@ -1726,16 +1727,17 @@ window.init3DBoard = function (container) {
     currentRound = Number(state.roundNumber) || 1;
     currentPhase = state.phase || "normal";
     currentTiebreakRound = Number(state.tiebreakRound) || 1;
+    currentTiebreakPlacement = currentPhase==="tiebreak"?String(state.tiebreakPlacement||""):"";
     maxGoalCards = Number(state.targetCards) || 10;
     streakByPlayer = state.streaks && typeof state.streaks === "object" ? {...state.streaks} : streakByPlayer;
     const showTurn = state.turnKey ?? `${currentRound}/${currentActivePlayerIndex}/${currentTiebreakRound}`;
     if (!isResolving) {
       tone(); stats();
       const score=Number(playerProfiles[currentActivePlayerIndex]?.score ?? 0);
-      if (currentPhase === "tiebreak" && lastShowPhase !== "tiebreak") banner("STECHRUNDE BEGINNT");
+      if (currentPhase === "tiebreak" && (lastShowPhase !== "tiebreak"||currentTiebreakPlacement!==lastTiebreakPlacement)) banner(currentTiebreakPlacement?("STECHEN UM "+currentTiebreakPlacement.toUpperCase()):"STECHRUNDE BEGINNT");
       else if (showTurn !== lastShowTurn && currentPhase === "normal" && score === maxGoalCards-1) banner("MATCH POINT");
     }
-    lastShowTurn=showTurn; lastShowPhase=currentPhase;
+    lastShowTurn=showTurn; lastShowPhase=currentPhase; lastTiebreakPlacement=currentTiebreakPlacement;
     renderTopBar();
   };
 
@@ -1954,7 +1956,7 @@ window.init3DBoard = function (container) {
     const scores=Array.from({length:currentPlayerCount},(_,i)=>allCards.filter(c=>Number(c.playerIndex ?? c.sideIndex ?? 0)===i).length);
     const beforeScore=scores[currentActivePlayerIndex] || 0;
     const otherBest=Math.max(-1,...scores.filter((_,i)=>i!==currentActivePlayerIndex));
-    const newLeader=isCorrect && currentPlayerCount>1 && beforeScore<=otherBest && beforeScore+1>otherBest;
+    const newLeader=currentPhase!=="tiebreak" && isCorrect && currentPlayerCount>1 && beforeScore<=otherBest && beforeScore+1>otherBest;
     const nextStreak=isCorrect ? Number(streakByPlayer[playerKey()] || 0)+1 : 0;
     centerCardEl.classList.add("ntb-resolving");
     // Startgröße fixieren, dann den echten Layout-Platz vergrößern.

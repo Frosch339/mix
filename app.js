@@ -1519,7 +1519,7 @@ function renderTabletGame() {
     if (threeBoard && typeof window.playBoardFinale === "function" && threeBoard.dataset.finaleDone !== "1") {
       if (threeBoard.dataset.finaleRunning === "1") return;
       threeBoard.dataset.finaleRunning = "1";
-      const session=resultSession(lobby), ranking=resultRanking(lobby), winners=ranking.filter(p=>p.cards===ranking[0]?.cards);
+      const session=resultSession(lobby), ranking=resultRanking(lobby), winners=ranking.filter(p=>p.place===1);
       window.playBoardFinale(winners,ranking[0]?.cards || 0).catch(console.error).finally(()=>{
         if(currentView!=="tablet-game" || !threeBoard.isConnected || currentLobby?.status!=="finished" || resultSession(currentLobby)!==session)return;
         threeBoard.dataset.finaleDone="1"; renderTabletGame();
@@ -1621,6 +1621,7 @@ function renderTabletGame() {
     targetCards: lobby.game_state?.target_cards || 10,
     phase: lobby.game_state?.phase || "normal",
     tiebreakRound: lobby.game_state?.tiebreak_round || 1,
+    tiebreakPlacement: placementLabel(lobby),
     turnKey,
     streaks: { ...(lobby.game_state?.correct_streaks || {}), ...(revealPending ? { [activePlayer.id]: Math.max(0, Number(currentCard.previous_streak) || 0) } : {}) }
   });
@@ -1697,7 +1698,19 @@ function resultSession(lobby) {
 function resultRanking(lobby) {
   const saved = lobby.game_state?.ranking;
   const rows = Array.isArray(saved) && saved.length ? saved : (lobby.players || []).map(p => ({player_id:p.id,name:p.name,cards:(lobby.timelines?.[p.id] || []).length}));
-  return rows.map(p => ({...p, cards: Math.max(0, Number(p.cards) || 0)})).sort((a,b) => b.cards-a.cards);
+  const normalized=rows.map(p=>({...p,cards:Math.max(0,Number(p.cards)||0)}));
+  if(normalized.every(p=>Number.isInteger(p.place)&&p.place>=1)&&new Set(normalized.map(p=>p.place)).size===normalized.length)
+    return normalized.sort((a,b)=>a.place-b.place);
+  normalized.sort((a,b)=>b.cards-a.cards);
+  return normalized.map(p=>({...p,place:normalized.findIndex(q=>q.cards===p.cards)+1}));
+}
+function resultScoreText(p,quiz){
+  const base=p?.regular_cards??p?.cards??0, extra=p?.tiebreak_points||0;
+  return base+" "+(quiz?"Punkte":"Karten")+(extra?" (+"+extra+")":"");
+}
+function placementLabel(lobby){
+  const info=window.MixModesCore.placementInfo(lobby.game_state?.placement_groups);
+  return info?"Platz "+info.start+"–"+info.end:"";
 }
 function resultChoices(lobby) { return lobby.game_state?.result_choices || {}; }
 function resultReturnRequested(lobby) {
@@ -1725,16 +1738,16 @@ function renderGameResults(lobby) {
   let screen = document.querySelector("#hitster-results");
   const ranking = resultRanking(lobby);
   if (!screen || screen.dataset.session !== session) {
-    const winners = ranking.filter(p => p.cards === ranking[0]?.cards);
+    const winners = ranking.filter(p => p.place === 1);
     const max = Math.max(1, Number(lobby.game_state?.target_cards) || 0, ...ranking.map(p => p.cards));
     const winnerText = winners.length > 1 ? "Gleichstand: " + winners.map(p => p.name).join(" & ") : winners.length ? winners[0].name + " gewinnt!" : "Spiel beendet!";
-    const places=ranking.map(p=>({...p,place:ranking.findIndex(q=>q.cards===p.cards)+1}));
+    const places=ranking;
     const podium=places.slice(0,3).sort((a,b)=>{const order={2:0,1:1,3:2};return (order[a.place]??3)-(order[b.place]??3);});
     const remaining=places.slice(3);
     app.innerHTML = `<section id="hitster-results" class="hr-screen hr-podium-screen" aria-label="Endergebnis">
       <div class="hr-halo" aria-hidden="true"></div><header class="hr-head"><p class="hr-kicker">SPIEL BEENDET</p><h1 class="hr-title">${winners.length>1?'Gleichstand':'SIEGER'}</h1><p class="hr-winner">${escapeHtml(winnerText)}</p></header>
-      <div class="hr-podium">${podium.map(p=>`<div class="hr-place hr-place-${Math.min(3,p.place)}" style="--delay:${p.place===1?1.8:p.place===2?1:.2}s"><div class="hr-person">${p.place===1?'<span class="hr-crown" aria-hidden="true">♛</span>':''}<strong>${escapeHtml(p.name)}</strong><small>${p.cards} ${lobby.game_state?.quiz?"Punkte":"Karten"}</small></div><div class="hr-block"><b>${p.place}</b></div></div>`).join('')}</div>
-      ${remaining.length?`<div class="hr-rest">${remaining.map(p=>`<div class="hr-rest-row"><b>${p.place}.</b><span>${escapeHtml(p.name)}</span><strong>${p.cards} ${lobby.game_state?.quiz?"Punkte":"Karten"}</strong></div>`).join('')}</div>`:''}
+      <div class="hr-podium">${podium.map(p=>`<div class="hr-place hr-place-${Math.min(3,p.place)}" style="--delay:${p.place===1?1.8:p.place===2?1:.2}s"><div class="hr-person">${p.place===1?'<span class="hr-crown" aria-hidden="true">♛</span>':''}<strong>${escapeHtml(p.name)}</strong><small>${resultScoreText(p,Boolean(lobby.game_state?.quiz))}</small></div><div class="hr-block"><b>${p.place}</b></div></div>`).join('')}</div>
+      ${remaining.length?`<div class="hr-rest">${remaining.map(p=>`<div class="hr-rest-row"><b>${p.place}.</b><span>${escapeHtml(p.name)}</span><strong>${resultScoreText(p,Boolean(lobby.game_state?.quiz))}</strong></div>`).join('')}</div>`:''}
       <p class="hr-footer" id="hr-footer" role="status"></p>
     </section>`;
     screen = document.querySelector("#hitster-results");
@@ -1763,7 +1776,8 @@ function renderGameResults(lobby) {
   const leaving = (lobby.players || []).filter(p => choices[p.id] === "leave").length;
   const requested = resultReturnRequested(lobby);
   const delay = Math.max(0, RESULTS_MIN_MS - (Date.now()-Number(screen.dataset.shownAt)));
-  footer.textContent = requested ? `Zurück zur Lobby${delay > 0 ? " nach der Auswertung" : " …"}` : `${ready} möchten weiterspielen${leaving ? " · "+leaving+" verlassen die Lobby" : ""} · Der Spielleiter entscheidet am Handy.`;
+  const extraNote=lobby.game_state?.placement_lot?" · Songvorrat erschöpft: offene Plätze ausgelost.":ranking.some(p=>p.tiebreak_points>0)?" · (+) = Stechpunkte":"";
+  footer.textContent = (requested ? `Zurück zur Lobby${delay > 0 ? " nach der Auswertung" : " …"}` : `${ready} möchten weiterspielen${leaving ? " · "+leaving+" verlassen die Lobby" : ""} · Der Spielleiter entscheidet am Handy.`)+extraNote;
   if (requested && !resultsTimer && !resultsResetBusy) {
     resultsTimer = setTimeout(() => {
       resultsTimer = null;
@@ -1811,13 +1825,13 @@ function renderPhoneResults(lobby) {
   const choice=resultChoices(lobby)[me.id];
   const ranking=resultRanking(lobby);
   const myResult=ranking.find(p=>p.player_id===me.id);
-  const rank=myResult ? ranking.findIndex(p=>p.cards===myResult.cards)+1 : null;
+  const rank=myResult?.place??null;
   const host=Boolean((lobby.players || []).find(p=>p.id===me.id)?.isHost);
   const session=resultSession(lobby);
   let panel=document.querySelector("#hr-phone");
   if (!panel || panel.dataset.session!==session) {
     ensurePhoneDesign();
-    app.innerHTML=`<div class="hp hp-result" id="hr-phone">${phoneHeader('SPIEL BEENDET')}<div class="hp-content"><div class="hp-hero"><div class="hp-kicker">${rank===1?'Herzlichen Glückwunsch':'Endergebnis'}</div><h1>${rank!==null?rank+'. Platz':'Spiel beendet'}</h1><p>${myResult?.cards||0} ${lobby.game_state?.quiz?"Punkte":"Karten"} · ${escapeHtml(me.name)}</p></div><div class="hp-panel"><h2>Deine Spielstatistik</h2>${statTiles(statsFor(lobby,me.id),false,Boolean(lobby.game_state?.quiz))}</div>${profilePanel()}</div><footer class="hp-foot"><button id="hr-again" class="hp-action" type="button">Neue Runde</button><button id="hr-leave" class="hp-secondary" type="button">Lobby verlassen</button><p class="hr-phone-note hp-note" id="hr-phone-note" role="status"></p></footer></div>`;
+    app.innerHTML=`<div class="hp hp-result" id="hr-phone">${phoneHeader('SPIEL BEENDET')}<div class="hp-content"><div class="hp-hero"><div class="hp-kicker">${rank===1?'Herzlichen Glückwunsch':'Endergebnis'}</div><h1>${rank!==null?rank+'. Platz':'Spiel beendet'}</h1><p>${resultScoreText(myResult,Boolean(lobby.game_state?.quiz))} · ${escapeHtml(me.name)}</p>${lobby.game_state?.placement_lot?'<p class="hp-note">Songvorrat erschöpft: offene Plätze wurden ausgelost.</p>':myResult?.tiebreak_points>0?'<p class="hp-note">(+): im Stechen erzielt</p>':""}</div><div class="hp-panel"><h2>Deine Spielstatistik</h2>${statTiles(statsFor(lobby,me.id),false,Boolean(lobby.game_state?.quiz))}</div>${profilePanel()}</div><footer class="hp-foot"><button id="hr-again" class="hp-action" type="button">Neue Runde</button><button id="hr-leave" class="hp-secondary" type="button">Lobby verlassen</button><p class="hr-phone-note hp-note" id="hr-phone-note" role="status"></p></footer></div>`;
     bindProfilePanel(app);
     panel=document.querySelector("#hr-phone"); panel.dataset.session=session;
     panel.querySelector("#hr-again").onclick=()=>saveResultChoice(lobby.code,session,"again");
@@ -2035,7 +2049,7 @@ function renderPhoneGame() {
   const selected=canPlace&&Number.isInteger(position)&&position>=0&&position<=timeline.length;
   const target=Number(lobby.game_state?.target_cards)||10;
   const tie=lobby.game_state?.phase==='tiebreak';
-  const tag=tie?'STECHRUNDE '+(lobby.game_state?.tiebreak_round||1):'RUNDE '+(lobby.round_number||1);
+  const tag=tie?('STECHEN · '+(placementLabel(lobby)||'RUNDE '+(lobby.game_state?.tiebreak_round||1))):'RUNDE '+(lobby.round_number||1);
   const statusClass=revealed?(currentCard.correct?'good':'bad'):canPlace?'':'wait';
   const title=revealed?escapeHtml(currentCard.song.artist):canPlace?'Du bist dran':escapeHtml(activePlayer.name)+' ist am Zug';
   const detail=revealed?escapeHtml(currentCard.song.title):'';
@@ -2219,45 +2233,14 @@ async function resolveCard() {
 
       gameState.first_target_player = currentPlayer.id;
 
-      // ------------------------------------------
-      // FALL 1: ES KOMMEN NOCH SPIELER
-      // ------------------------------------------
-
-      if (remainingPlayers.length > 0) {
-        gameState.phase = "finishing";
-        gameState.finishing_players = remainingPlayers;
-        gameState.tiebreak_players = [];
-        gameState.tiebreak_round = 0;
-
-        if(!await guardedWrite(lobby,{timelines,current_card:updatedCard,game_state:gameState}))throw new Error('Spielstand geändert. Bitte erneut auflösen.');
-
-        return;
-      }
-
-      // ------------------------------------------
-      // FALL 2: AKTUELLER SPIELER IST DER LETZTE
-      // ------------------------------------------
-
-      const ranking = players
-        .map(player => ({
-          player_id: player.id,
-          name: player.name,
-          cards: (timelines[player.id] || []).length
-        }))
-        .sort((a, b) => b.cards - a.cards);
-
-      const highestScore = ranking[0]?.cards || 0;
-
-      const winners = ranking
-        .filter(player => player.cards === highestScore)
-        .map(player => player.player_id);
-
+      // Letzte reguläre Runde vollständig abschließen, auch wenn der
+      // erste Zielspieler bereits als Letzter an der Reihe war.
       gameState.phase = "finishing";
-      gameState.finish_after_reveal = true;
-      gameState.finishing_players = [];
+      gameState.finishing_players = remainingPlayers;
       gameState.tiebreak_players = [];
+      gameState.tiebreak_round = 0;
+      delete gameState.finish_after_reveal;
       if(!await guardedWrite(lobby,{timelines,current_card:updatedCard,game_state:gameState}))throw new Error('Spielstand geändert. Bitte erneut auflösen.');
-
       return;
     }
 
@@ -2349,172 +2332,78 @@ async function nextTurn(expectedTurnKey) {
     const oldIndex = lobby.current_player_index || 0;
     const currentPlayerId = players[oldIndex]?.id;
 
-    // Rangliste erstellen
-    function getRanking() {
-      return players
-        .map(player => ({
-          player_id: player.id,
-          name: player.name,
-          cards: (timelines[player.id] || []).length
-        }))
-        .sort((a, b) => b.cards - a.cards);
+    const core=window.MixModesCore;
+    const scores=Object.fromEntries(players.map(p=>[p.id,(timelines[p.id]||[]).length]));
+    const allIds=players.map(p=>p.id);
+    // Diese Platzierungsgruppen bleiben unabhängig von den späteren Karten
+    // anderer Gruppen bestehen. Jeder Block wird vollständig ausgespielt.
+    function initPlacements(){
+      gameState.placement_base_scores={...scores};
+      gameState.placement_groups=core.placementGroups(allIds,scores);
+      gameState.tiebreak_round=0;
     }
-
-    // Spiel beenden
-    async function finishGame() {
-      const ranking = getRanking();
-      const highestScore = ranking[0]?.cards || 0;
-
-      const winners = ranking
-        .filter(player => player.cards === highestScore)
-        .map(player => player.player_id);
-
-      gameState.phase = "finished";
+    async function finishGame(){
+      if(!Array.isArray(gameState.placement_groups))initPlacements();
+      // Sonderfall: kompletter Songvorrat reicht nicht mehr für ein faires
+      // Stechen. Nur noch offene Gleichstände werden dann ausgelost.
+      if(core.placementInfo(gameState.placement_groups)){
+        gameState.placement_groups=core.lotPlacements(gameState.placement_groups);
+        gameState.placement_lot=true;
+      }
+      const ranking=core.finalRanking(players,gameState.placement_groups,scores,gameState.placement_base_scores);
+      gameState.phase="finished";
       delete gameState.pause;
-      gameState.ranking = ranking;
-      gameState.winners = winners;
-      gameState.finishing_players = [];
-      gameState.tiebreak_players = [];
-
-      const { data,error } = await db
-        .from("game_lobbies")
-        .update({
-          status: "finished",
-          current_card: null,
-          game_state: gameState
-        })
-        .eq("code", lobby.code)
-        .eq("status", "started")
-        .eq("current_card", JSON.stringify(lobby.current_card)).eq("game_state",JSON.stringify(lobby.game_state)).select("id");
-
-      if (error) throw error;
+      delete gameState.finish_after_reveal;
+      gameState.ranking=ranking;
+      gameState.winners=ranking.slice(0,1).map(p=>p.player_id);
+      gameState.finishing_players=[];
+      gameState.tiebreak_players=[];
+      const {data,error}=await db.from("game_lobbies").update({status:"finished",current_card:null,game_state:gameState})
+        .eq("code",lobby.code).eq("status","started").eq("current_card",JSON.stringify(lobby.current_card)).eq("game_state",JSON.stringify(lobby.game_state)).select("id");
+      if(error)throw error;
       if(!data?.length)throw new Error("Spielstand wurde gleichzeitig geändert.");
       void lobbyRefresh?.(false);
     }
-
-    if(gameState.finish_after_reveal){await finishGame();return;}
-
-    // Spieler in Zugreihenfolge sortieren
-    function orderPlayersAfter(index, eligibleIds) {
-      const ordered = [];
-
-      for (let i = 1; i <= players.length; i++) {
-        const player = players[(index + i) % players.length];
-
-        if (player && eligibleIds.includes(player.id)) {
-          ordered.push(player.id);
-        }
+    function orderPlayersAfter(index,eligibleIds){
+      const ordered=[];
+      for(let i=1;i<=players.length;i++){
+        const player=players[(index+i)%players.length];
+        if(player&&eligibleIds.includes(player.id))ordered.push(player.id);
       }
-
       return ordered;
     }
-
-    let nextPlayerId = null;
-    let newRound = lobby.round_number || 1;
-
-    // ------------------------------------------
-    // NORMALE SPIELRUNDE
-    // ------------------------------------------
-
-    if (gameState.phase === "normal" || !gameState.phase) {
-      const nextIndex = (oldIndex + 1) % players.length;
-
-      nextPlayerId = players[nextIndex]?.id;
-
-      if (nextIndex === 0) {
-        newRound++;
+    let nextPlayerId=null,newRound=lobby.round_number||1;
+    function beginPlacementRound(){
+      const group=core.placementInfo(gameState.placement_groups);
+      if(!group||deck.length<group.ids.length)return null;
+      gameState.phase="tiebreak";
+      gameState.tiebreak_round=(gameState.tiebreak_round||0)+1;
+      gameState.tiebreak_players=orderPlayersAfter(oldIndex,group.ids);
+      return gameState.tiebreak_players[0];
+    }
+    if(gameState.phase==="normal"||!gameState.phase){
+      const n=(oldIndex+1)%players.length;
+      nextPlayerId=players[n]?.id;
+      if(n===0)newRound++;
+    }else if(gameState.phase==="finishing"){
+      delete gameState.finish_after_reveal;
+      const remaining=(gameState.finishing_players||[]).filter(id=>id!==currentPlayerId);
+      gameState.finishing_players=remaining;
+      if(remaining.length)nextPlayerId=remaining[0];
+      else{initPlacements();nextPlayerId=beginPlacementRound();}
+    }else if(gameState.phase==="tiebreak"){
+      // Bei einem alten, vor diesem Update gestarteten Spiel die Gruppen
+      // nach Abschluss des alten Stechduells initialisieren.
+      const remaining=(gameState.tiebreak_players||[]).filter(id=>id!==currentPlayerId);
+      gameState.tiebreak_players=remaining;
+      if(remaining.length)nextPlayerId=remaining[0];
+      else{
+        if(!Array.isArray(gameState.placement_groups))initPlacements();
+        else gameState.placement_groups=core.splitPlacementGroup(gameState.placement_groups,scores);
+        nextPlayerId=beginPlacementRound();
       }
     }
-
-    // ------------------------------------------
-    // LETZTE REGULÄRE RUNDE
-    // ------------------------------------------
-
-    else if (gameState.phase === "finishing") {
-      const remainingPlayers = (
-        gameState.finishing_players || []
-      ).filter(id => id !== currentPlayerId);
-
-      gameState.finishing_players = remainingPlayers;
-
-      if (remainingPlayers.length > 0) {
-        nextPlayerId = remainingPlayers[0];
-      } else {
-        const ranking = getRanking();
-        const highestScore = ranking[0]?.cards || 0;
-
-        const leaders = ranking
-          .filter(player => player.cards === highestScore)
-          .map(player => player.player_id);
-
-        // Eindeutiger Sieger
-        if (leaders.length <= 1) {
-          await finishGame();
-          return;
-        }
-
-        // Gleichstand: Stechrunde starten
-        gameState.phase = "tiebreak";
-        gameState.tiebreak_round = 1;
-
-        gameState.tiebreak_players =
-          orderPlayersAfter(oldIndex, leaders);
-
-        nextPlayerId = gameState.tiebreak_players[0];
-      }
-    }
-
-    // ------------------------------------------
-    // STECHRUNDEN
-    // ------------------------------------------
-
-    else if (gameState.phase === "tiebreak") {
-      const remainingPlayers = (
-        gameState.tiebreak_players || []
-      ).filter(id => id !== currentPlayerId);
-
-      gameState.tiebreak_players = remainingPlayers;
-
-      if (remainingPlayers.length > 0) {
-        nextPlayerId = remainingPlayers[0];
-      } else {
-        const ranking = getRanking();
-        const highestScore = ranking[0]?.cards || 0;
-
-        const leaders = ranking
-          .filter(player => player.cards === highestScore)
-          .map(player => player.player_id);
-
-        // Gleichstand aufgelöst
-        if (leaders.length <= 1) {
-          await finishGame();
-          return;
-        }
-
-        // Gleichstand besteht: nächste Stechrunde
-        gameState.tiebreak_round =
-          (gameState.tiebreak_round || 1) + 1;
-
-        gameState.tiebreak_players =
-          orderPlayersAfter(oldIndex, leaders);
-
-        nextPlayerId = gameState.tiebreak_players[0];
-      }
-    }
-
-    // ------------------------------------------
-    // NÄCHSTEN SPIELZUG VORBEREITEN
-    // ------------------------------------------
-
-    if (!nextPlayerId) {
-      await finishGame();
-      return;
-    }
-
-    if (!deck.length) {
-      await finishGame();
-      return;
-    }
+    if(!nextPlayerId||!deck.length){await finishGame();return;}
 
     const nextIndex = players.findIndex(
       player => player.id === nextPlayerId
