@@ -174,6 +174,18 @@ function renderCardBackDesign(song) {
 // Die Historie gehört zur Lobby (auch bei Wechsel des Spielleiters).
 // Die Spielzentrale speichert eine Kopie für eine später neu erstellte Lobby.
 const RECENT_SONG_STORAGE="music-mix-recent-songs-v1";
+const MUSIC_PROBLEM_STORAGE="music-mix-music-problems-v1";
+function localMusicProblems(){
+  try{const items=JSON.parse(localStorage.getItem(MUSIC_PROBLEM_STORAGE)||"[]");return Array.isArray(items)?items.slice(-100):[];}catch(_){return [];}
+}
+function musicProblemLog(lobby){return Array.isArray(lobby?.game_state?.music_problem_log)?lobby.game_state.music_problem_log.slice(-100):[];}
+function rememberMusicProblems(lobby){
+  try{
+    const merged=new Map([...localMusicProblems(),...musicProblemLog(lobby)].map(e=>[JSON.stringify([e.session,e.round,e.at,e.action,e.spotifyId]),e]));
+    const value=JSON.stringify([...merged.values()].sort((a,b)=>a.at-b.at).slice(-100));
+    if(localStorage.getItem(MUSIC_PROBLEM_STORAGE)!==value)localStorage.setItem(MUSIC_PROBLEM_STORAGE,value);
+  }catch(_){}
+}
 function getRecentSongs(lobby){
   return window.MixModesCore.recentHistory(lobby?.game_state?.recent_song_keys);
 }
@@ -185,6 +197,7 @@ function rememberLobbySongHistory(lobby){
   if(currentPlayer||!["host-lobby","tablet-game"].includes(currentView)||
     !Array.isArray(lobby?.game_state?.recent_song_keys))return;
   try{
+    rememberMusicProblems(lobby);
     const value=JSON.stringify(getRecentSongs(lobby));
     if(localStorage.getItem(RECENT_SONG_STORAGE)!==value)localStorage.setItem(RECENT_SONG_STORAGE,value);
   }catch(_){/* Privater Browser/fehlender Speicher: die Lobby-Historie bleibt erhalten. */}
@@ -536,7 +549,7 @@ async function createGame() {
       .insert({
         code,
         players: [],
-        game_state: {recent_song_keys:localRecentSongs()}
+        game_state: {recent_song_keys:localRecentSongs(),music_problem_log:localMusicProblems()}
       })
       .select()
       .single();
@@ -1322,6 +1335,7 @@ async function startGame(code, targetCards = 10, gameMode = DEFAULT_GAME_MODE, t
     if(window.MixModesCore.known(gameMode)){
       if(!["window","helper"].includes(playbackMode))throw Error("Für diesen Modus bitte PC / Laptop oder die iPad-Musik-Hilfsseite verwenden.");
       const patch=window.MixModesCore.create(gameMode,songPool,players,targetCards,playbackMode,createId(),Date.now(),Math.random,recentSongs);
+      patch.game_state.music_problem_log=musicProblemLog(lobby);
       patch.game_state.classic_tokens_enabled=Boolean(tokensEnabled);
       patch.game_state.classic_start_tokens=Number(startTokens);
       const {data,error}=await db.from("game_lobbies").update(patch).eq("id",lobby.id).eq("status","waiting").eq("players",JSON.stringify(players)).select("id");
@@ -1368,6 +1382,7 @@ async function startGame(code, targetCards = 10, gameMode = DEFAULT_GAME_MODE, t
           game_mode: gameMode,
           round_session: createId(),
           recent_song_keys: window.MixModesCore.recentHistory(recentSongs,[...Object.values(timelines).flat(),firstCard]),
+          music_problem_log:musicProblemLog(lobby),
           intro_pending: true,
           music_playback: playbackMode,
           phase: "normal",
@@ -1507,6 +1522,7 @@ function renderTabletGame() {
   const turnKey = getBoardTurnKey(lobby);
   let threeBoard = document.querySelector("#three-board");
   syncBoardPause(lobby);
+  syncMusicProblemBoard(lobby,threeBoard);
 
   // Während einer Animation den neuesten Zustand in currentLobby behalten.
   // Erst nach dem Teleport wird der nächste Spielzug gezeichnet.
@@ -1537,6 +1553,7 @@ function renderTabletGame() {
   }
   if (!threeBoard.querySelector(".ntb-root")) window.init3DBoard(threeBoard);
   syncBoardPause(lobby);
+  syncMusicProblemBoard(lobby,threeBoard);
 
   const cardsForBoard = [];
   players.forEach((player, pIdx) => {
@@ -1603,7 +1620,9 @@ function renderTabletGame() {
   const turnTiming = window.HitsterMusicSettings?.getTurnTiming?.(lobby.game_state?.music_playback, lobby);
   const previousTurnKey = threeBoard.dataset.lastTurnKey;
   const turnChanged = previousTurnKey !== turnKey;
-  const animateTurn = turnChanged && Boolean(previousTurnKey) &&
+  const recovering=Boolean(previousTurnKey)&&threeBoard.dataset.musicAttempt!==String(lobby.game_state?.music_attempt||0);
+  threeBoard.dataset.musicAttempt=String(lobby.game_state?.music_attempt||0);
+  const animateTurn = turnChanged && !recovering && Boolean(previousTurnKey) &&
     lobby.status === "started" && !currentCard?.revealed && Boolean(currentCard?.song) &&
     !matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (turnChanged) {
@@ -1799,7 +1818,7 @@ async function returnToSameLobby(code, session) {
       const choices = resultChoices(lobby);
       let players = (lobby.players || []).filter(p => choices[p.id] !== "leave");
       if (players.length && !players.some(p => p.isHost)) players = players.map((p,i) => ({...p,isHost:i===0}));
-      const {data,error} = await db.from("game_lobbies").update({status:"waiting",players,timelines:{},current_card:null,game_deck:[],round_number:1,current_player_index:0,game_state:{recent_song_keys:getRecentSongs(lobby),target_cards:lobby.game_state?.target_cards || 10,game_mode:getLobbyGameMode(lobby),tokens_enabled:lobby.game_state?.quiz?lobby.game_state.classic_tokens_enabled!==false:lobby.game_state?.tokens_enabled!==false,start_tokens:lobby.game_state?.quiz?(lobby.game_state.classic_start_tokens??2):(lobby.game_state?.start_tokens??2)}})
+      const {data,error} = await db.from("game_lobbies").update({status:"waiting",players,timelines:{},current_card:null,game_deck:[],round_number:1,current_player_index:0,game_state:{recent_song_keys:getRecentSongs(lobby),music_problem_log:musicProblemLog(lobby),target_cards:lobby.game_state?.target_cards || 10,game_mode:getLobbyGameMode(lobby),tokens_enabled:lobby.game_state?.quiz?lobby.game_state.classic_tokens_enabled!==false:lobby.game_state?.tokens_enabled!==false,start_tokens:lobby.game_state?.quiz?(lobby.game_state.classic_start_tokens??2):(lobby.game_state?.start_tokens??2)}})
         .eq("id",lobby.id).eq("status","finished").eq("game_state",JSON.stringify(lobby.game_state)).eq("players",JSON.stringify(lobby.players)).select("*");
       if (error) throw error;
       if (data?.length) {
@@ -1831,7 +1850,7 @@ function renderPhoneResults(lobby) {
   let panel=document.querySelector("#hr-phone");
   if (!panel || panel.dataset.session!==session) {
     ensurePhoneDesign();
-    app.innerHTML=`<div class="hp hp-result" id="hr-phone">${phoneHeader('SPIEL BEENDET')}<div class="hp-content"><div class="hp-hero"><div class="hp-kicker">${rank===1?'Herzlichen Glückwunsch':'Endergebnis'}</div><h1>${rank!==null?rank+'. Platz':'Spiel beendet'}</h1><p>${resultScoreText(myResult,Boolean(lobby.game_state?.quiz))} · ${escapeHtml(me.name)}</p>${lobby.game_state?.placement_lot?'<p class="hp-note">Songvorrat erschöpft: offene Plätze wurden ausgelost.</p>':myResult?.tiebreak_points>0?'<p class="hp-note">(+): im Stechen erzielt</p>':""}</div><div class="hp-panel"><h2>Deine Spielstatistik</h2>${statTiles(statsFor(lobby,me.id),false,Boolean(lobby.game_state?.quiz))}</div>${profilePanel()}</div><footer class="hp-foot"><button id="hr-again" class="hp-action" type="button">Neue Runde</button><button id="hr-leave" class="hp-secondary" type="button">Lobby verlassen</button><p class="hr-phone-note hp-note" id="hr-phone-note" role="status"></p></footer></div>`;
+    app.innerHTML=`<div class="hp hp-result" id="hr-phone">${phoneHeader('SPIEL BEENDET')}<div class="hp-content"><div class="hp-hero"><div class="hp-kicker">${rank===1?'Herzlichen Glückwunsch':'Endergebnis'}</div><h1>${rank!==null?rank+'. Platz':'Spiel beendet'}</h1><p>${resultScoreText(myResult,Boolean(lobby.game_state?.quiz))} · ${escapeHtml(me.name)}</p>${lobby.game_state?.placement_lot?'<p class="hp-note">Songvorrat erschöpft: offene Plätze wurden ausgelost.</p>':myResult?.tiebreak_points>0?'<p class="hp-note">(+): im Stechen erzielt</p>':""}</div><div class="hp-panel"><h2>Deine Spielstatistik</h2>${statTiles(statsFor(lobby,me.id),false,Boolean(lobby.game_state?.quiz))}</div>${profilePanel()}${host&&musicProblemLog(lobby).length?`<details class="hp-panel mp-history"><summary>Musikprobleme · Protokoll</summary>${musicProblemLog(lobby).slice(-30).reverse().map(e=>`<p><strong>${escapeHtml(e.artist)} – ${escapeHtml(e.title)}</strong><small>${e.action==="replace"?"Ersetzt":"Erneut geladen"} · ${new Date(e.at).toLocaleDateString("de-DE")}</small></p>`).join("")}</details>`:""}</div><footer class="hp-foot"><button id="hr-again" class="hp-action" type="button">Neue Runde</button><button id="hr-leave" class="hp-secondary" type="button">Lobby verlassen</button><p class="hr-phone-note hp-note" id="hr-phone-note" role="status"></p></footer></div>`;
     bindProfilePanel(app);
     panel=document.querySelector("#hr-phone"); panel.dataset.session=session;
     panel.querySelector("#hr-again").onclick=()=>saveResultChoice(lobby.code,session,"again");
@@ -1914,7 +1933,7 @@ function tokenBalance(lobby,id){return Math.max(0,Number(lobby.game_state?.token
 function tokensOn(lobby){return lobby?.game_state?.tokens_enabled===true&&lobby.game_state.phase!=="tiebreak";}
 function voteOpen(lobby){return tokensOn(lobby)&&lobby?.current_card?.token_vote?.status==='pending';}
 function pauseActive(lobby){return Boolean(lobby?.game_state?.pause?.active);}
-function pauseRequested(lobby){return Boolean(lobby?.game_state?.pause);}
+function pauseRequested(lobby){return Boolean(lobby?.game_state?.pause||lobby?.game_state?.music_problem);}
 function mayResume(lobby,player){return Boolean(player&&(lobby.game_state?.pause?.by===player.id||lobby.players?.some(p=>p.id===player.id&&p.isHost)));}
 function sameGame(a,b){return a&&b&&a.id===b.id&&resultSession(a)===resultSession(b);}
 async function guardedWrite(lobby,patch){
@@ -1936,6 +1955,7 @@ async function phoneAction(action){
       if(action!=='pause'&&action!=='resume'&&getBoardTurnKey(lobby)!==turn)return;
       const card=lobby.current_card, state={...lobby.game_state}, active=lobby.players[lobby.current_player_index||0]?.id===id;
       let patch;
+      if(state.music_problem)return;
       if(action==='pause'){
         if(state.pause)return;
         state.pause={by:id,active:false};patch={game_state:state};
@@ -1965,6 +1985,70 @@ async function phoneAction(action){
     alert('Spielstand hat sich geändert. Bitte erneut versuchen.');
   }catch(e){console.error(e);alert('Aktion fehlgeschlagen: '+e.message);}
   finally{phoneActionBusy=false;}
+}
+function musicProblemButton(lobby){
+  return `<button type="button" class="hp-pause-button hp-music-problem-button" data-music-action="report" title="Musikproblem melden" aria-label="Musikproblem melden" ${window.MixModesCore.canReportMusic(lobby)?'':'disabled'}>Ton?</button>`;
+}
+function musicProblemMarkup(lobby,board=false){
+  const issue=lobby.game_state?.music_problem;if(!issue)return "";
+  const me=currentPlayer?.id, host=lobby.players.some(p=>p.id===me&&p.isHost), owner=issue.by===me||host;
+  const name=escapeHtml(lobby.players.find(p=>p.id===issue.by)?.name||"Spieler");
+  const compare=lobby.game_state?.quiz?.mode==="compare", requested=issue.requested;
+  const button=(action,label,value="",kind="")=>`<button type="button" class="mp-action ${kind}" data-music-action="${action}" data-music-value="${value}">${label}</button>`;
+  const controls=board?"":owner?`<div class="mp-actions">
+      ${button("retry","↻ Erneut laden","","primary")}
+      ${requested?(host?button("replace","✓ Ersatzsong freigeben","","primary"):'<p class="mp-wait">Warte auf die Freigabe des Spielleiters.</p>'):(compare?`<p>Welcher Song macht Probleme?</p><div class="mp-pair">${button("request","Song A ersetzen","a")}${button("request","Song B ersetzen","b")}</div>`:button("request","Ersatzsong anfordern","a"))}
+      ${button("cancel",requested?"Abbrechen / weiterspielen":"Musik läuft · weiterspielen","","quiet")}
+    </div>`:'<p class="mp-wait">Warte auf die Entscheidung.</p>';
+  return `<div class="mp-overlay" role="${board?'status':'dialog'}" ${board?'':'aria-modal="true" aria-label="Musikproblem"'}><section><div class="mp-icon" aria-hidden="true">♫!</div><h2>Musikproblem</h2><p>${name} hat ein Musikproblem gemeldet.</p><small>${requested?`Ersatzsong${compare?' '+requested.toUpperCase():''} angefordert. Der Spielleiter entscheidet.`:"Wiedergabe prüfen. Der Spielstand bleibt erhalten."}</small>${board?'<small>Die Entscheidung erfolgt am Handy.</small>':controls}<small>${lobby.game_state?.quiz?'Beim erneuten Laden oder Austausch startet diese Frage von vorn.':'Bei einem Ersatzsong bleiben alle Karten und Tokens erhalten.'}</small><p class="mp-error" role="alert" hidden></p></section></div>`;
+}
+function bindMusicProblemEvents(root=app){
+  root.querySelectorAll("[data-music-action]").forEach(b=>b.onclick=()=>void musicProblemAction(b.dataset.musicAction,b.dataset.musicValue||""));
+}
+function syncMusicProblemBoard(lobby,board){
+  if(!board)return;
+  const markup=musicProblemMarkup(lobby,true),old=board.querySelector(".mp-overlay");
+  if(!markup){old?.remove();return;}
+  if(old?.dataset.signature===markup)return;
+  old?.remove();board.insertAdjacentHTML("beforeend",markup);
+  board.querySelector(".mp-overlay").dataset.signature=markup;
+}
+async function musicProblemAction(action,value){
+  if(phoneActionBusy||!currentPlayer||currentView!=="phone-game"||currentLobby?.status!=="started")return;
+  const initial=currentLobby,core=window.MixModesCore,identity=core.musicIdentity(initial),player=currentPlayer.id;
+  const expectedRequest=initial.game_state?.music_problem?.requested;
+  phoneActionBusy=true;
+  const busy=()=>app.querySelectorAll("[data-music-action]").forEach(b=>b.disabled=true);
+  busy();
+  try{
+    for(let i=0;i<6;i++){
+      const {data:lobby,error}=await db.from("game_lobbies").select("*").eq("id",initial.id).single();
+      if(error)throw error;
+      if(currentView!=="phone-game"||currentPlayer?.id!==player||!sameGame(initial,currentLobby)||!sameGame(initial,lobby))return;
+      if(core.musicIdentity(currentLobby)!==identity&&core.musicIdentity(lobby)===identity){renderPhoneGame();return;}
+      if(lobby.game_state?.quiz&&Number(lobby.game_state.quiz.rev)<Number(currentLobby.game_state?.quiz?.rev||0))continue;
+      if(core.musicIdentity(lobby)!==identity||(action==="replace"&&lobby.game_state?.music_problem?.requested!==expectedRequest)){
+        currentLobby=lobby;renderPhoneGame();return;
+      }
+      const patch=core.musicProblemAct(lobby,player,action,value);
+      if(!patch){currentLobby=lobby;renderPhoneGame();return;}
+      const result=await guardedWrite(lobby,patch);
+      if(result&&currentView==="phone-game"&&sameGame(currentLobby,result)){
+        // Eine bereits empfangene neuere Quiz-Revision nicht überschreiben.
+        if(!result.game_state?.quiz||Number(result.game_state.quiz.rev)>=Number(currentLobby.game_state?.quiz?.rev||0))currentLobby=result;
+        renderPhoneGame();return;
+      }
+      busy();
+    }
+    throw Error("Spielstand geändert. Bitte erneut versuchen.");
+  }catch(error){console.warn("Musikproblem:",error);alert(error.message||"Aktion nicht bestätigt. Bitte erneut versuchen.");}
+  finally{
+    phoneActionBusy=false;
+    if(currentView==="phone-game"&&currentLobby?.status==="started"){
+      renderPhoneGame();
+      app.querySelectorAll("[data-music-action]").forEach(b=>b.disabled=b.dataset.musicAction==="report"&&!core.canReportMusic(currentLobby));
+    }
+  }
 }
 function phoneTokenUI(lobby,isMyTurn,revealed){
   const card=lobby.current_card, id=currentPlayer.id, vote=card?.token_vote;
@@ -2044,7 +2128,7 @@ function renderPhoneGame() {
   const oldRects=Array.from(oldStrip?.querySelectorAll('.hp-song')||[],el=>el.getBoundingClientRect());
   const key=getBoardTurnKey(lobby);
   const revealed=Boolean(currentCard?.revealed);
-  const canPlace=Boolean(isMyTurn&&currentCard&&!revealed);
+  const canPlace=Boolean(isMyTurn&&currentCard&&!revealed&&!lobby.game_state?.music_problem);
   const position=currentCard?.position;
   const selected=canPlace&&Number.isInteger(position)&&position>=0&&position<=timeline.length;
   const target=Number(lobby.game_state?.target_cards)||10;
@@ -2054,14 +2138,14 @@ function renderPhoneGame() {
   const title=revealed?escapeHtml(currentCard.song.artist):canPlace?'Du bist dran':escapeHtml(activePlayer.name)+' ist am Zug';
   const detail=revealed?escapeHtml(currentCard.song.title):'';
   const help=selected?(timeline.length===0?'Erste Karte':position===0?'Vor '+timeline[0].year:position===timeline.length?'Nach '+timeline[position-1].year:'Zwischen '+timeline[position-1].year+' und '+timeline[position].year):'Wähle eine Lücke in deiner Zeitleiste.';
-  const phoneSignature=JSON.stringify([currentPlayer.id,key,tag,canPlace,selected,position,statusClass,title,detail,help,target,timeline,currentCard?.token_requested,currentCard?.token_vote,tokensOn(lobby),lobby.game_state?.token_balances,lobby.game_state?.pause]);
+  const phoneSignature=JSON.stringify([currentPlayer.id,key,tag,canPlace,selected,position,statusClass,title,detail,help,target,timeline,currentCard?.token_requested,currentCard?.token_vote,tokensOn(lobby),lobby.game_state?.token_balances,lobby.game_state?.pause,lobby.game_state?.music_problem]);
   if(oldStrip && oldStrip.dataset.phoneSignature===phoneSignature){window.HitsterMusicSettings?.syncGame(lobby,currentPlayer);return;}
-  app.innerHTML=`<div class="hp hp-playing" data-timeline-session="${escapeHtml(resultSession(lobby))}">${phoneHeader(tag,tie).replace('</header>',`${tokensOn(lobby)?`<span class="hp-token-count" aria-label="Tokens">♫ ${tokenBalance(lobby,currentPlayer.id)}</span>`:''}<button type="button" class="hp-pause-button" data-game-action="pause" aria-label="Spiel pausieren" ${pauseRequested(lobby)?'disabled':''}>Ⅱ</button></header>`)}<div class="hp-content">
+  app.innerHTML=`<div class="hp hp-playing" data-timeline-session="${escapeHtml(resultSession(lobby))}">${phoneHeader(tag,tie).replace('</header>',`${tokensOn(lobby)?`<span class="hp-token-count" aria-label="Tokens">♫ ${tokenBalance(lobby,currentPlayer.id)}</span>`:''}<button type="button" class="hp-pause-button" data-game-action="pause" aria-label="Spiel pausieren" ${pauseRequested(lobby)?'disabled':''}>Ⅱ</button>${musicProblemButton(lobby)}</header>`)}<div class="hp-content">
     <div class="hp-status ${statusClass} compact" role="status"><div><h2>${title}</h2>${detail?`<p>${detail}</p>`:''}</div></div>
     ${phoneTokenUI(lobby,isMyTurn,revealed)}
     <div class="hp-score"><strong>Dein Zeitstrahl</strong><span>${timeline.length} / ${target} Karten</span></div><div class="hp-bar"><i style="width:${Math.min(100,timeline.length/target*100)}%"></i></div>
     <div class="hp-timeline ${canPlace?'':'hp-waitlist'}" data-turn-key="${escapeHtml(key)}" data-position="${selected?position:''}" aria-label="Dein Zeitstrahl">${timeline.map((song,index)=>(canPlace?renderTimelineSlot(index,position,timeline):'')+renderTimelineCard(song,index)).join('')}${canPlace?renderTimelineSlot(timeline.length,position,timeline):''}</div></div>
-    <footer class="hp-foot">${canPlace?`<p>${escapeHtml(help)}</p><button id="resolve-card" class="hp-action" ${selected?'':'disabled'}>Auflösen ${selected?'→':''}</button>`:`<p><span class="hp-pulse"></span> &nbsp; ${voteOpen(lobby)?'Warte auf die Token-Abstimmung.':revealed?'Der nächste Spielzug startet automatisch.':'Warte auf deinen nächsten Zug'}</p>`}</footer>${phonePauseUI(lobby)}</div>`;
+    <footer class="hp-foot">${canPlace?`<p>${escapeHtml(help)}</p><button id="resolve-card" class="hp-action" ${selected?'':'disabled'}>Auflösen ${selected?'→':''}</button>`:`<p><span class="hp-pulse"></span> &nbsp; ${voteOpen(lobby)?'Warte auf die Token-Abstimmung.':revealed?'Der nächste Spielzug startet automatisch.':'Warte auf deinen nächsten Zug'}</p>`}</footer>${phonePauseUI(lobby)}${musicProblemMarkup(lobby)}</div>`;
   const flashKey=resultSession(lobby)+'|'+key;
   if(revealed&&isMyTurn&&lastPhoneFlash!==flashKey){lastPhoneFlash=flashKey;app.querySelector('.hp').classList.add(currentCard.correct?'hp-flash-good':'hp-flash-bad');}
   const strip=app.querySelector('.hp-timeline');
@@ -2078,6 +2162,7 @@ function renderPhoneGame() {
     strip.querySelector('.hp-slot.placed')?.animate?.([{opacity:0,transform:'scale(.96)'},{opacity:1,transform:'scale(1)'}],{duration:280,easing:'ease-out'});
   }
   attachPhoneGameEvents(lobby);
+  bindMusicProblemEvents();
   window.HitsterMusicSettings?.syncGame(lobby,currentPlayer);
 }
 
@@ -2265,7 +2350,7 @@ async function resolveCard() {
 function getBoardTurnKey(lobby) {
   const song = lobby?.current_card?.song;
   return JSON.stringify([lobby?.id || lobby?.code, lobby?.round_number || 1,
-    lobby?.current_player_index || 0, song?.id ?? song?.spotifyId ?? song?.title ?? null]);
+    lobby?.current_player_index || 0, song?.id ?? song?.spotifyId ?? song?.title ?? null,lobby?.game_state?.music_attempt||0]);
 }
 
 // Nur die Spielzentrale startet den nächsten Zug – regulär nach vollständiger Animation.

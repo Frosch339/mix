@@ -13,11 +13,11 @@
   const ready=()=>["tablet-game","phone-game"].includes(currentView)&&currentLobby?.status==="started"&&isQuiz(currentLobby);
   const onBoard=()=>currentView==="tablet-game"&&!currentPlayer;
   const session=lobby=>String(lobby.game_state.round_session);
-  const trackKey=lobby=>JSON.stringify([session(lobby),lobby.round_number,lobby.current_card?.song?.spotifyId]);
+  const trackKey=lobby=>JSON.stringify([session(lobby),lobby.round_number,lobby.current_card?.song?.spotifyId,lobby.game_state.music_attempt||0]);
   const displayStage=q=>q.stage==="reveal-fade"?"reveal":q.stage;
-  const stageKey=lobby=>JSON.stringify([session(lobby),lobby.round_number,displayStage(quiz(lobby)),quiz(lobby).buzzer]);
+  const stageKey=lobby=>JSON.stringify([session(lobby),lobby.round_number,displayStage(quiz(lobby)),quiz(lobby).buzzer,lobby.game_state.music_attempt||0]);
   const isPaused=lobby=>Boolean(lobby.game_state.pause);
-  const left=lobby=>Math.max(0,isPaused(lobby)?Number(lobby.game_state.pause.remaining)||0:quiz(lobby).endsAt-Date.now());
+  const left=lobby=>Math.max(0,lobby.game_state.music_problem?Number(lobby.game_state.music_problem.remaining)||0:isPaused(lobby)?Number(lobby.game_state.pause.remaining)||0:quiz(lobby).endsAt-Date.now());
   const phaseLabel=q=>({intro:"Mach dich bereit",prepare:"Nächster Song",guess:"Schätzrunde",buzz:"Buzzer frei", "duel-answer":"Antwort läuft","clip-a":"Song A", "fade-a":"Song A endet",gap:"Kurze Pause","prepare-b":"Song B", "clip-b":"Song B","fade-b":"Song B endet",choose:"Entscheide dich","fade-result":"Auswertung",reveal:"Auflösung","reveal-fade":"Auflösung",interlude:"Nächste Runde",finished:"Spiel beendet"}[q.stage]||"");
   const taskLabel=q=>q.question.task==="title"?"Titel":"Interpret";
   const taskObject=q=>q.question.task==="title"?"Titel":"Interpreten";
@@ -214,6 +214,7 @@
     pause.hidden=!isPaused(lobby);
     board.classList.toggle("mm-paused",isPaused(lobby));
     if(isPaused(lobby))pause.innerHTML=`<div><div class="mm-pause-icon">Ⅱ</div><h2>Spiel pausiert</h2><p>${esc(name(lobby,lobby.game_state.pause.by))} hat die Runde angehalten.</p><small>${core.isPlaying(q)?lobby.game_state.music_playback==="window"&&window.HitsterMusicSettings?.pauseHelperAvailable?.()?"Musik wird über den Audio Helper angehalten.":"Musik bitte bei Bedarf manuell pausieren.":""}</small></div>`;
+    syncMusicProblemBoard(lobby,board);
     audio(lobby);startTick();
   }
   function button(action,label,value="",disabled=false,extra=""){
@@ -257,15 +258,16 @@
     const q=quiz(lobby),id=currentPlayer.id;
     if(!q||!lobby.players.some(p=>p.id===id))return;
     ensurePhoneDesign();
-    const draftKey=session(lobby)+"|"+lobby.round_number;
+    const draftKey=session(lobby)+"|"+lobby.round_number+"|"+(lobby.game_state.music_attempt||0);
     if(phoneDraftKey!==draftKey){phoneDraftKey=draftKey;phoneDraft="";phoneError="";}
-    const sig=JSON.stringify([draftKey,displayStage(q),q.buzzer,q.locked,q.attempts?.[id],q.answers?.[id],q.scores[id],q.summary?.answers?.[id],lobby.game_state.pause,lobby.game_state.phase,lobby.game_state.placement_groups]);
+    const sig=JSON.stringify([draftKey,displayStage(q),q.buzzer,q.locked,q.attempts?.[id],q.answers?.[id],q.scores[id],q.summary?.answers?.[id],lobby.game_state.pause,lobby.game_state.phase,lobby.game_state.placement_groups,lobby.game_state.music_problem]);
     let phone=document.querySelector("#mm-phone");
     if(!phone||phoneSignature!==sig){
       phoneSignature=sig;
-      const canPause=core.editable(q)&&!isPaused(lobby);
-      app.innerHTML=`<div id="mm-phone" class="hp mm-phone mm-${q.mode}">${phoneHeader(esc(roundLabel(lobby)),tie(lobby)).replace("</header>",`<button type="button" class="hp-pause-button" data-mm-action="pause" aria-label="Spiel pausieren" ${canPause?"":"disabled"}>Ⅱ</button></header>`)}<div class="mm-phone-top"><span>${esc(core.MODES[q.mode].label)}</span><strong>${q.scores[id]||0} Pkt.</strong></div><div class="mm-phone-timer" data-mm-progress><i></i><b data-mm-time>00</b></div><main class="mm-phone-main">${phoneContent(lobby,id)}</main><footer class="mm-phone-footer"><p class="mm-phone-error" hidden></p><p class="mm-connection" hidden>Verbindung wird überprüft …</p>${["guess","choose"].includes(q.stage)?'<small><span data-mm-count>0</span> Antworten</small>':""}</footer>${isPaused(lobby)?`<div class="mm-phone-pause"><div><div class="mm-pause-icon">Ⅱ</div><h2>Spiel pausiert</h2><p>${esc(name(lobby,lobby.game_state.pause.by))} hat pausiert.</p>${mayResume(lobby,currentPlayer)?button("resume","Spiel fortsetzen"):""}</div></div>`:""}</div>`;
+      const canPause=core.editable(q)&&!isPaused(lobby)&&!lobby.game_state.music_problem;
+      app.innerHTML=`<div id="mm-phone" class="hp mm-phone mm-${q.mode}">${phoneHeader(esc(roundLabel(lobby)),tie(lobby)).replace("</header>",`<button type="button" class="hp-pause-button" data-mm-action="pause" aria-label="Spiel pausieren" ${canPause?"":"disabled"}>Ⅱ</button>${musicProblemButton(lobby)}</header>`)}<div class="mm-phone-top"><span>${esc(core.MODES[q.mode].label)}</span><strong>${q.scores[id]||0} Pkt.</strong></div><div class="mm-phone-timer" data-mm-progress><i></i><b data-mm-time>00</b></div><main class="mm-phone-main">${phoneContent(lobby,id)}</main><footer class="mm-phone-footer"><p class="mm-phone-error" hidden></p><p class="mm-connection" hidden>Verbindung wird überprüft …</p>${["guess","choose"].includes(q.stage)?'<small><span data-mm-count>0</span> Antworten</small>':""}</footer>${isPaused(lobby)?`<div class="mm-phone-pause"><div><div class="mm-pause-icon">Ⅱ</div><h2>Spiel pausiert</h2><p>${esc(name(lobby,lobby.game_state.pause.by))} hat pausiert.</p>${mayResume(lobby,currentPlayer)?button("resume","Spiel fortsetzen"):""}</div></div>`:""}${musicProblemMarkup(lobby)}</div>`;
       phone=document.querySelector("#mm-phone");
+      bindMusicProblemEvents(phone);
       phone.querySelectorAll("[data-mm-action]").forEach(b=>b.onclick=()=>action(b.dataset.mmAction,b.dataset.mmValue));
       const form=phone.querySelector("#mm-year-form");
       if(form){
@@ -276,7 +278,7 @@
     }
     updatePhoneBusy();
     const pauseButton=phone.querySelector('[data-mm-action="pause"]');
-    if(pauseButton)pauseButton.disabled=acting||!core.editable(q)||isPaused(lobby);
+    if(pauseButton)pauseButton.disabled=acting||!core.editable(q)||isPaused(lobby)||Boolean(lobby.game_state.music_problem);
     startTick();
   }
   window.MixModesUI={isQuiz,renderBoard,renderPhone};

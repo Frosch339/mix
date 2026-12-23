@@ -460,6 +460,10 @@
   function enqueue(action) {
     queue = queue.then(action).catch(error => report('♫ ' + (error.message || String(error)), true));
   }
+  function musicRecovery(previous,key){
+    if(!previous)return false;
+    try{return JSON.parse(previous).slice(-1)[0]!==JSON.parse(key).slice(-1)[0];}catch(_){return false;}
+  }
   function syncGame(lobby, player) {
     if (!lobby || !player || !lobby.players?.some(p => p.id === player.id && p.isHost)) return;
     if (['window','receiver','helper'].includes(lobby.game_state?.music_playback)) return;
@@ -473,7 +477,7 @@
     const card = lobby.current_card;
     const song = card?.song;
     const key = JSON.stringify([session, lobby.round_number || 1,
-      lobby.current_player_index || 0, song?.id ?? song?.spotifyId ?? null]);
+      lobby.current_player_index || 0, song?.id ?? song?.spotifyId ?? null,lobby?.game_state?.music_attempt||0]);
     latest = { key, status: lobby.status, revealed: Boolean(card?.revealed) };
     if (gameMessage) paintGameStatus();
 
@@ -498,7 +502,7 @@
       return; // Musik während der Auflösung weiterlaufen lassen.
     }
     if (key === lastTurnKey) return; // Lückenauswahl und doppelte Realtime-Ereignisse ignorieren.
-    const first = lastTurnKey === null;
+    const first = lastTurnKey === null, recovery=musicRecovery(lastTurnKey,key);
     lastTurnKey = key;
     if (timer !== null) clearTimeout(timer);
     report('♫ Neuer Song wird vorbereitet …');
@@ -517,7 +521,7 @@
         playingDevice = device.id;
         if (latest?.key === key && latest.status === 'started') report('♫ Wiedergabebefehl angenommen.');
       });
-    }, first ? 1500 : NEXT_TRACK_DELAY);
+    }, first||recovery ? 1500 : NEXT_TRACK_DELAY);
   }
   // Separates Spotify-Fenster ausschließlich auf der Spielzentrale.
   // Kein SDK, kein Zugriff auf den Spotify-Seiteninhalt und keine Web-API.
@@ -616,14 +620,14 @@
     }
     const card=lobby.current_card;
     if(lobby.status!=='started'||!card?.song)return;
-    const key=JSON.stringify([session,lobby.round_number||1,lobby.current_player_index||0,card.song.id??card.song.spotifyId??null]);
+    const key=JSON.stringify([session,lobby.round_number||1,lobby.current_player_index||0,card.song.id??card.song.spotifyId??null,lobby?.game_state?.music_attempt||0]);
     h.latest={key,revealed:Boolean(card.revealed)};
     if(lobby.game_state?.pause?.active){clearTimeout(h.timer);h.timer=null;if(h.turn===null)h.turn=key;return;}
     if(card.revealed){clearTimeout(h.timer);h.timer=null;return;}
     if(h.turn===key)return;
-    const first=h.turn===null, quiet=!first&&h.stoppedKey===h.turn;
+    const first=h.turn===null, quiet=!first&&h.stoppedKey===h.turn,recovery=musicRecovery(h.turn,key);
     finishHelperInterlude(false);h.stoppedKey=null;h.turn=key;clearTimeout(h.timer);
-    const delay=lobby.game_state?.quiz?450:first?1500:quiet?QUIET_TRACK_DELAY:IPAD_TRACK_DELAY;
+    const delay=lobby.game_state?.quiz?450:first||recovery?1500:quiet?QUIET_TRACK_DELAY:IPAD_TRACK_DELAY;
     h.nextTiming=quiet?{key,songAt:performance.now()+delay}:null;
     h.timer=setTimeout(()=>{
       h.timer=null;
@@ -672,7 +676,7 @@
     if(lobby?.status!=="started" || lobby.game_state?.music_playback!=="helper" || !lobby.current_card?.song)return false;
     const code=String(lobby.code||''),session=String(lobby.game_state?.round_session||lobby.id||code);
     const song=lobby.current_card.song;
-    const key=JSON.stringify([session,lobby.round_number||1,lobby.current_player_index||0,song.id??song.spotifyId??null]);
+    const key=JSON.stringify([session,lobby.round_number||1,lobby.current_player_index||0,song.id??song.spotifyId??null,lobby?.game_state?.music_attempt||0]);
     return helperState.lobby===code && helperState.session===session && helperState.lastTrackSent===key;
   }
 
@@ -797,7 +801,7 @@
   let webEarlyFade = null, webNextTiming = null;
   function windowTrackKey(lobby) {
     const song = lobby?.current_card?.song;
-    return JSON.stringify([String(lobby?.game_state?.round_session || lobby?.id || lobby?.code || ''), lobby?.round_number || 1, lobby?.current_player_index || 0, song?.id ?? song?.spotifyId ?? null]);
+    return JSON.stringify([String(lobby?.game_state?.round_session || lobby?.id || lobby?.code || ''), lobby?.round_number || 1, lobby?.current_player_index || 0, song?.id ?? song?.spotifyId ?? null,lobby?.game_state?.music_attempt||0]);
   }
   // Vor dem Teleport ausblenden, ohne den DB-Spielzug vorzeitig weiterzuschalten.
   function beginWindowRevealFade(lobby) {
@@ -1008,7 +1012,7 @@
     }
     const card = lobby.current_card;
     if (lobby.status !== 'started' || !card?.song) return;
-    const key = JSON.stringify([session, lobby.round_number || 1, lobby.current_player_index || 0, card.song.id ?? card.song.spotifyId ?? null]);
+    const key = JSON.stringify([session, lobby.round_number || 1, lobby.current_player_index || 0, card.song.id ?? card.song.spotifyId ?? null,lobby?.game_state?.music_attempt||0]);
     webLatest = { key, revealed: Boolean(card.revealed) };
     syncMediaPause(lobby,key);
     if(lobby.game_state?.pause?.active){
@@ -1020,15 +1024,15 @@
     }
     if (card.revealed) { clearTimeout(webTimer); webTimer = null; if (webEarlyFade?.key !== key) audioRestore(); return; }
     if (key === webTurnKey) return;
-    const first = webTurnKey === null;
+    const first = webTurnKey === null, recovery=musicRecovery(webTurnKey,key);
     const early = !first && webEarlyFade?.key === webTurnKey ? webEarlyFade : null;
     const quiet = !first && webParked;
     webEarlyFade = null;
     webTurnKey = key;
     clearTimeout(webTimer);
-    const delay = lobby.game_state?.quiz ? 450 : first ? 1500 : quiet ? QUIET_TRACK_DELAY : early ? Math.max(0, NEXT_TRACK_DELAY - (performance.now() - early.at)) : NEXT_TRACK_DELAY;
+    const delay = lobby.game_state?.quiz ? 450 : first||recovery ? 1500 : quiet ? QUIET_TRACK_DELAY : early ? Math.max(0, NEXT_TRACK_DELAY - (performance.now() - early.at)) : NEXT_TRACK_DELAY;
     webNextTiming = (early||quiet) ? { key, songAt:performance.now() + delay, centerDelay:quiet?QUIET_CENTER_DELAY:0 } : null;
-    if(!lobby.game_state?.quiz && !first && !early && !quiet && webAvailable()) audioFade();
+    if(!lobby.game_state?.quiz && !first && !recovery && !early && !quiet && webAvailable()) audioFade();
     webTimer = setTimeout(() => {
       webTimer = null;
       if (webCode !== code || webSession !== session || webLatest?.key !== key || webLatest.revealed || webFinished) return;

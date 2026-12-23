@@ -152,10 +152,72 @@
       return resolve(lobby,now,q);
     return change(lobby,phase(q,"buzz",q.buzzRemaining,now));
   }
+  // Musikproblem: eigener gemeinsamer Zustand, unabhängig von Tokens/Pause.
+  // Nur vor der Auflösung; während der Klärung wird keine Antwort gewertet.
+  function canReportMusic(lobby){
+    const state=lobby?.game_state,q=state?.quiz;
+    if(lobby?.status!=="started"||!state||state.pause||state.intro_pending||state.music_problem||!lobby.current_card?.song)return false;
+    return q?["prepare","guess","buzz","duel-answer","clip-a","fade-a","gap","prepare-b","clip-b","choose"].includes(q.stage)&&!q.summary:!lobby.current_card.revealed;
+  }
+  function musicIdentity(lobby){
+    return JSON.stringify([lobby?.game_state?.round_session,lobby?.round_number,lobby?.current_player_index,songKey(lobby?.current_card?.song),lobby?.game_state?.music_attempt||0,lobby?.game_state?.music_problem_seq||0]);
+  }
+  function musicProblemAct(lobby,id,action,value,now=Date.now(),random=Math.random){
+    const player=lobby?.players?.find(p=>p.id===id),state=lobby?.game_state,q=state?.quiz,issue=state?.music_problem,card=lobby?.current_card;
+    if(!player||lobby.status!=="started"||!state)return null;
+    const patchState=(next,extras={},nextQ=q)=>q?change(lobby,nextQ,extras,next):{...extras,game_state:{...state,...next}};
+    if(action==="report"){
+      if(!canReportMusic(lobby))return null;
+      const seq=(Number(state.music_problem_seq)||0)+1;
+      return patchState({music_problem_seq:seq,music_problem:{seq,by:id,at:now,remaining:q?Math.max(0,q.endsAt-now):null,requested:null}});
+    }
+    if(!issue||state.pause||!(issue.by===id||player.isHost))return null;
+    if(action==="request"){
+      const track=q?.mode==="compare"?value:"a";
+      if(!["a","b"].includes(track)||track==="b"&&!q?.question?.b)return null;
+      return patchState({music_problem:{...issue,requested:track}});
+    }
+    if(action==="cancel"){
+      const nextQ=q?phase(q,q.stage,Math.max(250,issue.remaining||0),now):q;
+      return patchState({music_problem:null},{},nextQ);
+    }
+    if(action!=="retry"&&action!=="replace")return null;
+    if(action==="replace"&&(!player.isHost||!issue.requested))return null;
+    const deck=[...(lobby.game_deck||[])],track=issue.requested||"a";
+    let nextSong=card.song, questionNext=q?.question, failed=q?(q.question[track]||q.question.a):card.song;
+    if(action==="replace"){
+      const failedKey=songKey(failed),other=q?.mode==="compare"?q.question[track==="a"?"b":"a"]:null;
+      // Das entfernte Lied bleibt für diese Partie ausgeschlossen.
+      for(let i=deck.length-1;i>=0;i--)if(songKey(deck[i])===failedKey)deck.splice(i,1);
+      const idx=deck.map(s=>valid(s)&&songKey(s)!==songKey(other)&&(!other||Number(s.year)!==Number(other.year))).lastIndexOf(true);
+      if(idx<0)throw Error("Kein passender Ersatzsong mehr vorhanden. Du kannst erneut laden oder weiterspielen.");
+      nextSong=deck.splice(idx,1)[0];
+      if(q?.mode==="duel"){
+        // Neue Antwortoptionen mit genau dem Ersatzsong als richtige Lösung.
+        const tmp=[...deck,nextSong];questionNext=question("duel",tmp,lobby.round_number,random);
+      }else if(q)questionNext={...q.question,[track]:nextSong};
+    }
+    const logSong=action==="replace"?failed:card.song;
+    const logEntry={at:now,session:String(state.round_session||""),round:lobby.round_number,mode:q?.mode||"classic",action,spotifyId:logSong.spotifyId,artist:logSong.artist,title:logSong.title};
+    const next={music_problem:null,music_attempt:(Number(state.music_attempt)||0)+1,music_problem_log:[...(Array.isArray(state.music_problem_log)?state.music_problem_log:[]),logEntry].slice(-100)};
+    const extras={};
+    if(action==="replace"){
+      extras.game_deck=deck;next.recent_song_keys=recentHistory(state.recent_song_keys,[failed,nextSong]);
+    }
+    if(q){
+      // Bei einem Musikproblem dieselbe Frage/Nummer ohne Wertung neu starten.
+      // Songvergleich: beide Songs erneut hören, nur den gemeldeten austauschen.
+      const nextQ=phase({...q,question:questionNext,answers:{},attempts:{},locked:[],buzzer:null,buzzRemaining:MS.buzz,summary:null,track:"a"},"prepare",MS.prepare,now);
+      extras.current_card=playCard(questionNext.a,card.player_id);
+      return patchState(next,extras,nextQ);
+    }
+    if(action==="replace")extras.current_card=playCard(nextSong,card.player_id);
+    return patchState(next,extras);
+  }
   function act(lobby,id,action,value,now=Date.now()){
     if(lobby.status!=="started"||!lobby.players.some(p=>p.id===id))return null;
     const state=lobby.game_state,q=state.quiz,paused=state.pause;
-    if(!q||!known(q.mode))return null;
+    if(!q||!known(q.mode)||state.music_problem)return null;
     if(action==="pause"){
       if(paused||!editable(q)||now>=q.endsAt)return null;
       return change(lobby,q,{}, {pause:{by:id,active:true,remaining:Math.max(0,q.endsAt-now),at:now}});
@@ -216,7 +278,7 @@
     return change(lobby,phase({...q,summary,scores},"reveal",MS.reveal,now),{},{stats});
   }
   function due(lobby,now=Date.now()){
-    if(lobby.status!=="started"||lobby.game_state?.pause)return false;
+    if(lobby.status!=="started"||lobby.game_state?.pause||lobby.game_state?.music_problem)return false;
     const q=lobby.game_state?.quiz;if(!q)return false;
     return now>=q.endsAt||(["guess","choose"].includes(q.stage)&&participants(lobby).every(p=>own(q.answers,p.id)));
   }
@@ -269,5 +331,5 @@
     }
   }
   function count(q){return Object.keys(q.answers||{}).length;}
-  return {MODES,MS,known,pool,recentHistory,variedDeck,placementGroups,placementInfo,splitPlacementGroup,lotPlacements,finalRanking,participants,create,act,due,advance,editable,isPlaying,signature,sameTurn,count,own};
+  return {MODES,MS,known,pool,recentHistory,variedDeck,placementGroups,placementInfo,splitPlacementGroup,lotPlacements,finalRanking,participants,create,act,due,advance,editable,isPlaying,signature,sameTurn,count,own,canReportMusic,musicIdentity,musicProblemAct};
 });

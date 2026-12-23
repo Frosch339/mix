@@ -182,3 +182,14 @@ body:has(#mm-board){margin:0!important;padding:0!important;overflow:hidden!impor
 @media(max-height:650px){.mm-compare-card.open{height:25vh;width:min(100%,34vh,275px)}.mm-compare-inner{gap:3px;padding:7px}.mm-compare-year{font-size:4.7vh}}
 
 .mm-score.mm-spectator{opacity:.55}.mm-score b{white-space:nowrap}
+
+/* Gemeinsamer Musikproblem-Dialog: kompakt, im Farbschema des jeweiligen Modus. */
+.hp .hp-music-problem-button{color:#ffd2a8;border-color:#a47b6388;min-width:37px;width:37px;max-width:37px;padding:5px;font-size:15px;line-height:1;font-weight:850}
+.mp-overlay{position:absolute;inset:0;z-index:520;display:grid;place-items:center;overflow:auto;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));background:#0b0a10d9;backdrop-filter:blur(7px);color:#f7e9dd;text-align:center;isolation:isolate}
+.mp-overlay section{box-sizing:border-box;width:min(100%,380px);max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:8px;align-items:stretch;padding:clamp(14px,3vw,26px);border:1px solid #ba8b64;border-radius:20px;background:linear-gradient(145deg,#38281f,#171219 75%);box-shadow:0 12px 50px #000b,0 0 30px #c2895522;font:15px/1.35 system-ui,sans-serif}
+.mp-overlay h2,.mp-overlay p,.mp-overlay small{margin:0}.mp-overlay h2{font-size:clamp(19px,4vw,27px);letter-spacing:-.02em;color:#ffe1bf}.mp-overlay small{font-size:12px;color:#cbbcb0;display:block}.mp-icon{width:53px;height:53px;margin:0 auto 2px;display:grid;place-items:center;border-radius:50%;border:1px solid #d59b75;color:#fed0a3;background:#4b3127;font-size:25px;font-weight:800;box-shadow:0 0 20px #ecaa6525}
+.mp-actions{display:grid;gap:8px;margin:5px 0}.mp-actions .mp-action{display:block;width:100%;min-height:44px;margin:0;border:1px solid #907a6b;border-radius:11px;background:#282127;color:#fbe2ca;padding:9px 10px;font:700 13px/1.25 system-ui,sans-serif;cursor:pointer}
+.mp-actions .mp-action.primary{background:linear-gradient(125deg,#bd8055,#8a4c32);border-color:#e7ac7b;color:#fff4e8}.mp-actions .mp-action.quiet{border-color:#73665e66;background:#19161d;color:#d5c9c0;font-size:12px}.mp-actions .mp-action:disabled{opacity:.45;cursor:default}.mp-pair{display:grid;grid-template-columns:1fr 1fr;gap:7px}.mp-wait{color:#ffc99e;font-size:13px}
+#mm-phone .mp-overlay section,#mm-board .mp-overlay section{border-color:rgba(var(--mm-rgb),.55);background:linear-gradient(145deg,rgba(var(--mm-rgb),.20),#111420 80%)}#mm-phone .mp-icon,#mm-board .mp-icon{color:rgb(var(--mm-rgb));border-color:rgba(var(--mm-rgb),.45);background:rgba(var(--mm-rgb),.12)}#mm-phone .mp-action.primary{background:rgba(var(--mm-rgb),.25);border-color:rgba(var(--mm-rgb),.7)}
+.mp-history summary{cursor:pointer;color:#f3d9bb;font-weight:700}.mp-history p{margin:10px 0;font-size:12px;line-height:1.4}.mp-history small{display:block;color:#b9a79c}
+.hp .hp-pause-button.hp-music-problem-button{font-size:11px;padding:5px 3px;letter-spacing:-.03em}
