@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <title>Music Mix · Plateau 26</title>
+  <title>Music Mix · iPad 27</title>
 
   <link rel="stylesheet" href="style.css?v=3">
   <link id="hitster-copper-design" rel="stylesheet" href="kupfer-design.css?v=3">
@@ -48,6 +48,19 @@ body.board-active #app > #three-board > .ntb-root {
   max-width:none !important;
   max-height:none !important;
   box-sizing:border-box !important;
+}
+</style>
+<style id="ipad-board-27">
+/* Der Raum darf bis zum Rand reichen. Die Spielfläche bleibt im sicheren Bereich. */
+html.mm-ipad-board body.board-active #app:has(> #three-board) {
+  background: #100906 var(--arena-surface-decorated) center / 100% 100% no-repeat;
+}
+html.mm-ipad-board body.board-active #app > #three-board {
+  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+         env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px) !important;
+}
+html.mm-ipad-board #three-board .ntb-top-bar > .ntb-badge-box:first-child {
+  margin-left: 68px;
 }
 </style>
 </head>
@@ -93,5 +106,31 @@ body.board-active #app > #three-board > .ntb-root {
   <script src="mix-modes-ui.js?v=5"></script>
   <script src="app.js?v=25"></script>
 
+<script id="ipad-viewport-27">
+(() => {
+  const ipad = /iPad/.test(navigator.userAgent) ||
+    (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+  if (!ipad) return;
+  const viewport = document.querySelector('meta[name="viewport"]');
+  const normal = viewport.content;
+  function updateBoardViewport() {
+    const full = document.fullscreenElement || document.webkitFullscreenElement ||
+      document.webkitCurrentFullScreenElement || document.webkitIsFullScreen;
+    const active = Boolean(full && document.body.classList.contains('board-active') &&
+      document.querySelector('#app > #three-board'));
+    document.documentElement.classList.toggle('mm-ipad-board', active);
+    const next = active ? normal + ', viewport-fit=cover' : normal;
+    if (viewport.content !== next) viewport.content = next;
+  }
+  for (const event of ['fullscreenchange','webkitfullscreenchange']) {
+    document.addEventListener(event, updateBoardViewport);
+  }
+  window.addEventListener('pageshow', updateBoardViewport);
+  const changes = new MutationObserver(updateBoardViewport);
+  changes.observe(document.body, {attributes:true, attributeFilter:['class']});
+  changes.observe(document.getElementById('app'), {childList:true});
+  updateBoardViewport();
+})();
+</script>
 </body>
 </html>
