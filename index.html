@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <title>Music Mix · iPad 27</title>
+  <title>Music Mix · iPad 28</title>
 
   <link rel="stylesheet" href="style.css?v=3">
   <link id="hitster-copper-design" rel="stylesheet" href="kupfer-design.css?v=3">
@@ -50,14 +50,23 @@ body.board-active #app > #three-board > .ntb-root {
   box-sizing:border-box !important;
 }
 </style>
-<style id="ipad-board-27">
-/* Der Raum darf bis zum Rand reichen. Die Spielfläche bleibt im sicheren Bereich. */
-html.mm-ipad-board body.board-active #app:has(> #three-board) {
-  background: #100906 var(--arena-surface-decorated) center / 100% 100% no-repeat;
+<style id="ipad-board-28">
+/* Nur die ntb-root zeichnet den Raum. Der Innenabstand schützt die Bedienung,
+   während Plateau und Wand dieselbe Fläche wie das Hintergrundbild verwenden. */
+html.mm-ipad-board body.board-active #app > #three-board > .ntb-root {
+  --mm-top: 17px;
+  --mm-side: 24px;
+  --mm-bottom: 19px;
+  padding: calc(var(--mm-top) + env(safe-area-inset-top, 0px))
+           calc(var(--mm-side) + env(safe-area-inset-right, 0px))
+           calc(var(--mm-bottom) + env(safe-area-inset-bottom, 0px))
+           calc(var(--mm-side) + env(safe-area-inset-left, 0px));
 }
-html.mm-ipad-board body.board-active #app > #three-board {
-  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
-         env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px) !important;
+html.mm-ipad-board body.board-active #app > #three-board[data-arena-layout="compact"] > .ntb-root {
+  --mm-top: clamp(10px,1.5vh,16px);
+  --mm-side: clamp(10px,1.6vw,22px);
+  --mm-bottom: 18px;
+  background-size: 100% 100%;
 }
 html.mm-ipad-board #three-board .ntb-top-bar > .ntb-badge-box:first-child {
   margin-left: 68px;
