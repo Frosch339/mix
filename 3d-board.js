@@ -1261,6 +1261,7 @@ window.init3DBoard = function (container) {
     if (!centerCardEl.querySelector(".ntb-center-copper-art")) {
       centerCardEl.innerHTML = html;
     }
+    alignPlateau();
     if (entering) entrance();
     fitTurnFocus();
   }
@@ -1662,6 +1663,25 @@ window.init3DBoard = function (container) {
   }
 
 
+  // Contact point on the 1672 x 941 room photograph. The front rim
+  // stays visible below the card, including when "cover" crops the room.
+  function alignPlateau() {
+    const room = root.getBoundingClientRect();
+    const stage = centerStage.getBoundingClientRect();
+    const height = centerWrap.getBoundingClientRect().height;
+    if (!room.width || !room.height || !height || !stage.height) return;
+    const scaleY = container.dataset.arenaLayout === "compact"
+      ? room.height / 941 : Math.max(room.width / 1672, room.height / 941);
+    const contact = room.top + room.height / 2 + (495 - 941 / 2) * scaleY;
+    // Keep room for the header and timeline when the reveal enlarges the card.
+    const limit = Math.max(0, (stage.height - height) / 2 - 8);
+    const offset = contact - (stage.top + (stage.height + height) / 2);
+    const shift = Math.max(-limit, Math.min(limit, offset));
+    // Relative positioning leaves the flex layout and the card flip untouched.
+    const top = shift.toFixed(2) + "px";
+    if (centerWrap.style.top !== top) centerWrap.style.top = top;
+  }
+
   function positionWallEqualizers() {
     // All coordinates refer to the real 1672×941 arena graphic.
     const r=root.getBoundingClientRect(), stage=centerStage.getBoundingClientRect();
@@ -1713,6 +1733,7 @@ window.init3DBoard = function (container) {
     renderCenterCard();
     renderTimeline();
     positionWallEqualizers();
+    alignPlateau();
   }
 
   // Öffentliche API (kompatibel zu bestehenden Aufrufen)
@@ -2301,8 +2322,14 @@ window.init3DBoard = function (container) {
     currentArenaObserver = new ResizeObserver(() => {
       if (!container.isConnected) { currentArenaObserver?.disconnect(); return; }
       if (fitArenaFrame()) currentResizeHandler();
+      else {
+        alignPlateau();
+        if (!isResolving) fitTurnFocus();
+      }
     });
     currentArenaObserver.observe(container);
+    currentArenaObserver.observe(centerStage);
+    currentArenaObserver.observe(centerWrap);
   }
   fitArenaFrame();
   renderAll();
