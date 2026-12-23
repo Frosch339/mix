@@ -180,6 +180,7 @@
     return `<div class="mm-comparison mm-enter"><h2>${r?"Welcher Song erschien zuerst?":s==="choose"?"Welcher Song ist älter?":s==="gap"?"Gleich folgt Song B":aActive?"Hör dir Song A an":"Hör dir Song B an"}</h2><div class="mm-comparison-pair">${comparisonCard(qu.a,"A",aActive,r,r&&q.summary.correct==="a")}${r?'<span class="mm-versus">VS</span>':`<div class="mm-compare-clock" data-mm-progress><div><b data-mm-time>00</b><small>${s==="gap"?"Pause":"Sek."}</small></div></div>`}${comparisonCard(qu.b,"B",bActive,r,r&&q.summary.correct==="b")}</div>${r?resultTiles(lobby):s==="choose"?'<div class="mm-subtitle"><span data-mm-count>0</span> Antworten abgegeben</div>':waveform()}</div>`;
   }
   function renderBoard(lobby){
+    rememberLobbySongHistory(lobby);
     if(lobby.status==="finished"){
       audio(lobby);renderGameResults(lobby);return;
     }

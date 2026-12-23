@@ -171,15 +171,23 @@ function renderCardBackDesign(song) {
 }
 
 
-function shuffleArray(array) {
-  const result = [...array];
-
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-
-  return result;
+// Die Historie gehört zur Lobby (auch bei Wechsel des Spielleiters).
+// Die Spielzentrale speichert eine Kopie für eine später neu erstellte Lobby.
+const RECENT_SONG_STORAGE="music-mix-recent-songs-v1";
+function getRecentSongs(lobby){
+  return window.MixModesCore.recentHistory(lobby?.game_state?.recent_song_keys);
+}
+function localRecentSongs(){
+  try{return window.MixModesCore.recentHistory(JSON.parse(localStorage.getItem(RECENT_SONG_STORAGE)||"[]"));}
+  catch(_){return [];}
+}
+function rememberLobbySongHistory(lobby){
+  if(currentPlayer||!["host-lobby","tablet-game"].includes(currentView)||
+    !Array.isArray(lobby?.game_state?.recent_song_keys))return;
+  try{
+    const value=JSON.stringify(getRecentSongs(lobby));
+    if(localStorage.getItem(RECENT_SONG_STORAGE)!==value)localStorage.setItem(RECENT_SONG_STORAGE,value);
+  }catch(_){/* Privater Browser/fehlender Speicher: die Lobby-Historie bleibt erhalten. */}
 }
 
 // Ein gestartetes klassisches Spiel besitzt pro Spieler mindestens die Startkarte.
@@ -244,6 +252,7 @@ async function loadLobby(code) {
 
   if (error) throw error;
   currentLobby = data;
+  rememberLobbySongHistory(data);
   return data;
 }
 
@@ -419,6 +428,7 @@ function acknowledgeMusicWindow(code, requestId, status) {
 }
 
 function handleLobbyUpdate(code, lobby) {
+  rememberLobbySongHistory(lobby);
   if (lobby.status === "waiting" && currentView === "tablet-game") {
     clearTimeout(resultsTimer); resultsTimer = null;
     showHostLobby(code);
@@ -525,7 +535,8 @@ async function createGame() {
       .from("game_lobbies")
       .insert({
         code,
-        players: []
+        players: [],
+        game_state: {recent_song_keys:localRecentSongs()}
       })
       .select()
       .single();
@@ -1291,6 +1302,7 @@ async function startGame(code, targetCards = 10, gameMode = DEFAULT_GAME_MODE, t
     }
 
     const songPool = getGameModeSongs(gameMode, window.songs);
+    const recentSongs=getRecentSongs(lobby);
     if (songPool.length < players.length + 1) {
       throw new Error("Dieser Spielmodus enthält zu wenige Songs für die Spielrunde.");
     }
@@ -1309,7 +1321,7 @@ async function startGame(code, targetCards = 10, gameMode = DEFAULT_GAME_MODE, t
 
     if(window.MixModesCore.known(gameMode)){
       if(!["window","helper"].includes(playbackMode))throw Error("Für diesen Modus bitte PC / Laptop oder die iPad-Musik-Hilfsseite verwenden.");
-      const patch=window.MixModesCore.create(gameMode,songPool,players,targetCards,playbackMode,createId());
+      const patch=window.MixModesCore.create(gameMode,songPool,players,targetCards,playbackMode,createId(),Date.now(),Math.random,recentSongs);
       patch.game_state.classic_tokens_enabled=Boolean(tokensEnabled);
       patch.game_state.classic_start_tokens=Number(startTokens);
       const {data,error}=await db.from("game_lobbies").update(patch).eq("id",lobby.id).eq("status","waiting").eq("players",JSON.stringify(players)).select("id");
@@ -1318,8 +1330,9 @@ async function startGame(code, targetCards = 10, gameMode = DEFAULT_GAME_MODE, t
       return;
     }
 
-    // Songs mischen
-    const deck = shuffleArray(songPool);
+    // Neue Songs zufällig mischen, bereits gezogene Titel erst als Reserve.
+    const deck = window.MixModesCore.variedDeck(songPool,recentSongs);
+    if(deck.length<players.length+1)throw new Error("Zu wenige unterschiedliche Songs für dieses Spiel.");
 
     // Jeder Spieler erhält eine zufällige Startkarte
     const timelines = {};
@@ -1354,6 +1367,7 @@ async function startGame(code, targetCards = 10, gameMode = DEFAULT_GAME_MODE, t
           target_cards: targetCards,
           game_mode: gameMode,
           round_session: createId(),
+          recent_song_keys: window.MixModesCore.recentHistory(recentSongs,[...Object.values(timelines).flat(),firstCard]),
           intro_pending: true,
           music_playback: playbackMode,
           phase: "normal",
@@ -1463,7 +1477,7 @@ async function waitForTokenVote(board,key,session){
   await window.HitsterMusicSettings?.waitForPauseCommand?.();
   if(!alive())return;
   const vote=currentLobby.current_card?.token_vote;
-  if(vote?.status==='accepted'&&board.dataset.awardKey!==key){
+  if(tokensOn(currentLobby)&&vote?.status==='accepted'&&board.dataset.awardKey!==key){
     board.dataset.awardKey=key;
     const player=currentLobby.current_player_index||0;
     await window.playTokenAward?.(player,tokenBalance(currentLobby,currentLobby.players[player]?.id));
@@ -1474,6 +1488,7 @@ function renderTabletGame() {
   ensureBoardFullscreenButton();
   const lobby = currentLobby;
   if (!lobby) return;
+  rememberLobbySongHistory(lobby);
   if(window.MixModesUI.isQuiz(lobby)){window.MixModesUI.renderBoard(lobby);return;}
   if(lobby.status==="started"&&!classicTimelineComplete(lobby)){
     if(!app.querySelector("#three-board"))app.innerHTML='<div style="padding:24px;color:#ffdfbd;text-align:center"><h2>Spielstand wird geladen</h2><p>Die Startkarten werden erneut abgerufen.</p><button id="board-sync-retry">Neu laden</button></div>';
@@ -1770,7 +1785,7 @@ async function returnToSameLobby(code, session) {
       const choices = resultChoices(lobby);
       let players = (lobby.players || []).filter(p => choices[p.id] !== "leave");
       if (players.length && !players.some(p => p.isHost)) players = players.map((p,i) => ({...p,isHost:i===0}));
-      const {data,error} = await db.from("game_lobbies").update({status:"waiting",players,timelines:{},current_card:null,game_deck:[],round_number:1,current_player_index:0,game_state:{target_cards:lobby.game_state?.target_cards || 10,game_mode:getLobbyGameMode(lobby),tokens_enabled:lobby.game_state?.quiz?lobby.game_state.classic_tokens_enabled!==false:lobby.game_state?.tokens_enabled!==false,start_tokens:lobby.game_state?.quiz?(lobby.game_state.classic_start_tokens??2):(lobby.game_state?.start_tokens??2)}})
+      const {data,error} = await db.from("game_lobbies").update({status:"waiting",players,timelines:{},current_card:null,game_deck:[],round_number:1,current_player_index:0,game_state:{recent_song_keys:getRecentSongs(lobby),target_cards:lobby.game_state?.target_cards || 10,game_mode:getLobbyGameMode(lobby),tokens_enabled:lobby.game_state?.quiz?lobby.game_state.classic_tokens_enabled!==false:lobby.game_state?.tokens_enabled!==false,start_tokens:lobby.game_state?.quiz?(lobby.game_state.classic_start_tokens??2):(lobby.game_state?.start_tokens??2)}})
         .eq("id",lobby.id).eq("status","finished").eq("game_state",JSON.stringify(lobby.game_state)).eq("players",JSON.stringify(lobby.players)).select("*");
       if (error) throw error;
       if (data?.length) {
@@ -1882,8 +1897,8 @@ async function showPhoneGameScreen(code) {
 // Alle konkurrierenden Spielaktionen verwenden einen Vergleich des bisherigen
 // Karten- und Spielzustands. Bei einem Konflikt wird neu gelesen und neu geprüft.
 function tokenBalance(lobby,id){return Math.max(0,Number(lobby.game_state?.token_balances?.[id])||0);}
-function tokensOn(lobby){return lobby.game_state?.tokens_enabled===true;}
-function voteOpen(lobby){return lobby?.current_card?.token_vote?.status==='pending';}
+function tokensOn(lobby){return lobby?.game_state?.tokens_enabled===true&&lobby.game_state.phase!=="tiebreak";}
+function voteOpen(lobby){return tokensOn(lobby)&&lobby?.current_card?.token_vote?.status==='pending';}
 function pauseActive(lobby){return Boolean(lobby?.game_state?.pause?.active);}
 function pauseRequested(lobby){return Boolean(lobby?.game_state?.pause);}
 function mayResume(lobby,player){return Boolean(player&&(lobby.game_state?.pause?.by===player.id||lobby.players?.some(p=>p.id===player.id&&p.isHost)));}
@@ -1920,7 +1935,9 @@ async function phoneAction(action){
         const deck=[...(lobby.game_deck||[])];if(!deck.length){alert('Keine weiteren Songs vorhanden.');return;}
         state.token_balances={...state.token_balances,[id]:tokenBalance(lobby,id)-1};
         bumpStat(state,id,"skipped");
-        patch={game_state:state,game_deck:deck,current_card:{song:deck.pop(),player_id:id,position:null,revealed:false,correct:null}};
+        const nextSong=deck.pop();
+        state.recent_song_keys=window.MixModesCore.recentHistory(getRecentSongs(lobby),[card.song,nextSong]);
+        patch={game_state:state,game_deck:deck,current_card:{song:nextSong,player_id:id,position:null,revealed:false,correct:null}};
       }else if((action==='yes'||action==='no')&&voteOpen(lobby)&&card.token_vote.eligible.includes(id)&&!Object.prototype.hasOwnProperty.call(card.token_vote.votes,id)){
         const vote={...card.token_vote,votes:{...card.token_vote.votes,[id]:action==='yes'}};
         const need=Math.floor(vote.eligible.length/2)+1, yes=Object.values(vote.votes).filter(Boolean).length, remaining=vote.eligible.length-Object.keys(vote.votes).length;
@@ -1937,7 +1954,7 @@ async function phoneAction(action){
 }
 function phoneTokenUI(lobby,isMyTurn,revealed){
   const card=lobby.current_card, id=currentPlayer.id, vote=card?.token_vote;
-  if(!tokensOn(lobby))return '';
+  if(!tokensOn(lobby))return "";
   if(vote?.status==='pending'){
     const eligible=vote.eligible.includes(id), voted=Object.prototype.hasOwnProperty.call(vote.votes,id);
     const yes=Object.values(vote.votes).filter(Boolean).length, no=Object.keys(vote.votes).length-yes;
@@ -2023,7 +2040,7 @@ function renderPhoneGame() {
   const title=revealed?escapeHtml(currentCard.song.artist):canPlace?'Du bist dran':escapeHtml(activePlayer.name)+' ist am Zug';
   const detail=revealed?escapeHtml(currentCard.song.title):'';
   const help=selected?(timeline.length===0?'Erste Karte':position===0?'Vor '+timeline[0].year:position===timeline.length?'Nach '+timeline[position-1].year:'Zwischen '+timeline[position-1].year+' und '+timeline[position].year):'Wähle eine Lücke in deiner Zeitleiste.';
-  const phoneSignature=JSON.stringify([currentPlayer.id,key,tag,canPlace,selected,position,statusClass,title,detail,help,target,timeline,currentCard?.token_requested,currentCard?.token_vote,lobby.game_state?.token_balances,lobby.game_state?.pause]);
+  const phoneSignature=JSON.stringify([currentPlayer.id,key,tag,canPlace,selected,position,statusClass,title,detail,help,target,timeline,currentCard?.token_requested,currentCard?.token_vote,tokensOn(lobby),lobby.game_state?.token_balances,lobby.game_state?.pause]);
   if(oldStrip && oldStrip.dataset.phoneSignature===phoneSignature){window.HitsterMusicSettings?.syncGame(lobby,currentPlayer);return;}
   app.innerHTML=`<div class="hp hp-playing" data-timeline-session="${escapeHtml(resultSession(lobby))}">${phoneHeader(tag,tie).replace('</header>',`${tokensOn(lobby)?`<span class="hp-token-count" aria-label="Tokens">♫ ${tokenBalance(lobby,currentPlayer.id)}</span>`:''}<button type="button" class="hp-pause-button" data-game-action="pause" aria-label="Spiel pausieren" ${pauseRequested(lobby)?'disabled':''}>Ⅱ</button></header>`)}<div class="hp-content">
     <div class="hp-status ${statusClass} compact" role="status"><div><h2>${title}</h2>${detail?`<p>${detail}</p>`:''}</div></div>
@@ -2173,6 +2190,10 @@ async function resolveCard() {
     const previousStreak = Math.max(0,Number(gameState.correct_streaks?.[currentPlayer.id]) || 0);
     gameState.correct_streaks = { ...(gameState.correct_streaks || {}), [currentPlayer.id]: correct ? previousStreak+1 : 0 };
     updatedCard.previous_streak = previousStreak;
+    if(gameState.phase==="tiebreak"){
+      delete updatedCard.token_requested;
+      delete updatedCard.token_vote;
+    }
     if(correct&&tokensOn(lobby)&&card.token_requested){
       const eligible=players.filter(p=>p.id!==currentPlayer.id).map(p=>p.id);
       updatedCard.token_vote={eligible,votes:{},status:eligible.length?'pending':'rejected'};
@@ -2504,6 +2525,7 @@ async function nextTurn(expectedTurnKey) {
     }
 
     const nextCard = deck.pop();
+    gameState.recent_song_keys=window.MixModesCore.recentHistory(getRecentSongs(lobby),[lobby.current_card.song,nextCard]);
 
     const currentCard = {
       song: nextCard,

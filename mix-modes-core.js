@@ -20,6 +20,36 @@
     return (songs||[]).filter(s=>{if(!valid(s)||seen.has(songKey(s)))return false;seen.add(songKey(s));return true;});
   }
   function shuffle(arr,random=Math.random){const result=[...arr];for(let i=result.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[result[i],result[j]]=[result[j],result[i]];}return result;}
+  // Über mehrere Spiele: die letzten 500 gezogenen Titel merken. Pop() zieht
+  // zuerst zufällig aus frischen Titeln, die ältesten bekannten erst als Reserve.
+  const RECENT_SONG_LIMIT=500;
+  const historyKey=s=>String(s?.spotifyId||s?.id||"");
+  function recentHistory(history,songs=[]){
+    const keys=new Set();
+    for(const key of Array.isArray(history)?history:[]){
+      if(typeof key!=="string"||!key||key.length>128)continue;
+      keys.delete(key);keys.add(key);
+    }
+    for(const song of songs){
+      const key=historyKey(song);if(!key||key.length>128)continue;
+      keys.delete(key);keys.add(key);
+    }
+    return [...keys].slice(-RECENT_SONG_LIMIT);
+  }
+  function variedDeck(songs,history=[],random=Math.random){
+    const recent=recentHistory(history), order=new Map(recent.map((key,i)=>[key,i]));
+    const seen=new Set(),fresh=[],reserve=[];
+    for(const song of songs||[]){
+      const key=historyKey(song);
+      if(!key||seen.has(key))continue;
+      seen.add(key);
+      (order.has(key)?reserve:fresh).push(song);
+    }
+    // Nur bei erschöpftem frischem Vorrat wiederholen; die zuletzt gespielten
+    // bleiben am weitesten unten im Stapel.
+    reserve.sort((a,b)=>order.get(historyKey(b))-order.get(historyKey(a)));
+    return [...reserve,...shuffle(fresh,random)];
+  }
   const phase=(q,stage,duration,now)=>({...q,stage,since:now,endsAt:now+duration});
   const playCard=(song,playerId)=>({song,player_id:playerId,position:null,revealed:false,correct:null});
   const silentCard=card=>({...card,revealed:true});
@@ -53,17 +83,17 @@
   function freshRound(mode,total,scores,deck,round,now,random,stage="prepare"){
     return phase({mode,total,scores,question:question(mode,deck,round,random),answers:{},attempts:{},locked:[],buzzer:null,buzzRemaining:MS.buzz,summary:null,track:"a"},stage,stage==="intro"?MS.intro:MS.prepare,now);
   }
-  function create(mode,songs,players,total,playback,session,now=Date.now(),random=Math.random){
+  function create(mode,songs,players,total,playback,session,now=Date.now(),random=Math.random,history=[]){
     if(!known(mode)||![5,10,15,20].includes(total))throw Error("Ungültiger Spielmodus oder Rundenzahl.");
     if(!players?.length)throw Error("Keine Spieler vorhanden.");
-    const deck=shuffle(pool(songs),random);
+    const deck=variedDeck(pool(songs),history,random);
     if(deck.length<total*(mode==="compare"?2:1)+(mode==="duel"?4:0))throw Error("Zu wenige gültige Songs.");
     if(mode==="compare"&&new Set(deck.map(s=>Number(s.year))).size<2)throw Error("Es fehlen unterschiedliche Erscheinungsjahre.");
     const scores=Object.fromEntries(players.map(p=>[p.id,0]));
     const quiz=freshRound(mode,total,scores,deck,1,now,random,"intro");
     return {status:"started",current_player_index:0,round_number:1,timelines:Object.fromEntries(players.map(p=>[p.id,[]])),game_deck:deck,
       current_card:silentCard(playCard(quiz.question.a,players[0].id)),
-      game_state:{game_mode:mode,target_cards:total,round_session:session,intro_pending:false,music_playback:playback,phase:"normal",tokens_enabled:false,start_tokens:0,
+      game_state:{game_mode:mode,target_cards:total,round_session:session,intro_pending:false,music_playback:playback,phase:"normal",tokens_enabled:false,start_tokens:0,recent_song_keys:recentHistory(history,[quiz.question.a,quiz.question.b]),
         stats:Object.fromEntries(players.map(p=>[p.id,{correct:0,wrong:0,earned:0,skipped:0}])),quiz:{...quiz,rev:0}}};
   }
   function change(lobby,q,extras={},extraState={}){
@@ -176,11 +206,11 @@
       case "interlude":{
         const deck=[...lobby.game_deck], round=lobby.round_number+1;
         const next=freshRound(q.mode,q.total,q.scores,deck,round,now,random);
-        return change(lobby,next,{round_number:round,game_deck:deck,current_card:playCard(next.question.a,player)});
+        return change(lobby,next,{round_number:round,game_deck:deck,current_card:playCard(next.question.a,player)},{recent_song_keys:recentHistory(lobby.game_state.recent_song_keys,[next.question.a,next.question.b])});
       }
       default:return null;
     }
   }
   function count(q){return Object.keys(q.answers||{}).length;}
-  return {MODES,MS,known,pool,create,act,due,advance,editable,isPlaying,signature,sameTurn,count,own};
+  return {MODES,MS,known,pool,recentHistory,variedDeck,create,act,due,advance,editable,isPlaying,signature,sameTurn,count,own};
 });
