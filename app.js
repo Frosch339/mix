@@ -139,38 +139,6 @@ function escapeHtml(text) {
 }
 
 
-// ==========================================
-// HITSTER – KARTENRÜCKSEITE
-// ==========================================
-
-
-function renderCardBackDesign(song) {
-  const qrContent = song?.spotifyId
-    ? `https://open.spotify.com/track/${song.spotifyId}`
-    : "MUSIC MIX";
-
-  return `
-    <div class="hitster-card-rings">
-
-      <div class="ring ring1"></div>
-      <div class="ring ring2"></div>
-      <div class="ring ring3"></div>
-      <div class="ring ring4"></div>
-
-      <div class="open-ring open1"></div>
-      <div class="open-ring open2"></div>
-      <div class="open-ring open3"></div>
-
-      <div
-        class="hitster-card-qr"
-        data-qr-url="${escapeHtml(qrContent)}"
-      ></div>
-
-    </div>
-  `;
-}
-
-
 // Die Historie gehört zur Lobby (auch bei Wechsel des Spielleiters).
 // Die Spielzentrale speichert eine Kopie für eine später neu erstellte Lobby.
 const RECENT_SONG_STORAGE="music-mix-recent-songs-v1";

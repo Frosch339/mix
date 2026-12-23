@@ -1,4 +1,4 @@
-// Songliste für dein HITSTER-Spiel.
+// Songliste für dein Music-Mix-Spiel.
 window.songs = [
   {
     "id": 1,
@@ -169,7 +169,7 @@ window.songs = [
     "spotifyId": "3PR0Y4RokWNXUOxg7qQPi1"
   },
   {
-    "id": 562,
+    "id": 25,
     "artist": "Justin Bieber feat. Big Sean",
     "title": "As Long As You Love Me",
     "year": 2012,
@@ -372,7 +372,7 @@ window.songs = [
     "spotifyId": "2lYsCjTvXIHOqT8xSbK2jq"
   },
   {
-    "id": 553,
+    "id": 54,
     "artist": "Fleetwood Mac",
     "title": "Landslide",
     "year": 1975,
@@ -463,7 +463,7 @@ window.songs = [
     "spotifyId": "3E7dfMvvCLUddWissuqMwr"
   },
   {
-    "id": 571,
+    "id": 67,
     "artist": "Michael Jackson",
     "title": "Don't Stop 'Til You Get Enough",
     "year": 1979,
@@ -995,7 +995,7 @@ window.songs = [
     "spotifyId": "3ZSqMer9RLSglvi18bWXYV"
   },
   {
-    "id": 550,
+    "id": 143,
     "artist": "Eminem feat. Nate Dogg",
     "title": "Shake That",
     "year": 2005,
@@ -1335,7 +1335,7 @@ window.songs = [
     "artist": "Cheryl",
     "title": "Fight for This Love",
     "year": 2009,
-    "spotifyId": "5IaHrVsrferBYDm0bDyABy"
+    "spotifyId": "14ei1ja3g79lYCBUXigbN0"
   },
   {
     "id": 192,
@@ -1527,7 +1527,7 @@ window.songs = [
     "spotifyId": "2374M0fQpWi3dLnB54qaLX"
   },
   {
-    "id": 575,
+    "id": 219,
     "artist": "Olivia Rodrigo",
     "title": "drop dead",
     "year": 2026,
@@ -1751,7 +1751,7 @@ window.songs = [
     "spotifyId": "3hT1h7FiFFxoLqiTMJM7Ew"
   },
   {
-    "id": 547,
+    "id": 251,
     "artist": "Cascada",
     "title": "Evacuate the Dancefloor",
     "year": 2009,
@@ -1863,7 +1863,7 @@ window.songs = [
     "spotifyId": "5tVA6TkbaAH9QMITTQRrNv"
   },
   {
-    "id": 579,
+    "id": 267,
     "artist": "Wolfsheim",
     "title": "Kein Zurück",
     "year": 2003,
@@ -1912,7 +1912,7 @@ window.songs = [
     "spotifyId": "0rmGAIH9LNJewFw7nKzZnc"
   },
   {
-    "id": 554,
+    "id": 274,
     "artist": "Olexesh feat. Edin",
     "title": "Magisch",
     "year": 2018,
@@ -2332,7 +2332,7 @@ window.songs = [
     "spotifyId": "4QUh9grDSdBnjKtpeQFSL8"
   },
   {
-    "id": 576,
+    "id": 334,
     "artist": "Peter Fox feat. K.I.Z.",
     "title": "Fieber",
     "year": 2007,
@@ -2878,7 +2878,7 @@ window.songs = [
     "spotifyId": "6Bne501HS96nEeNq8Gn87R"
   },
   {
-    "id": 568,
+    "id": 412,
     "artist": "Clean Bandit feat. Zara Larsson",
     "title": "Symphony",
     "year": 2017,
@@ -3263,7 +3263,7 @@ window.songs = [
     "spotifyId": "0gAbf0NL9no1Urk1Wj8Uui"
   },
   {
-    "id": 571,
+    "id": 467,
     "artist": "Linda Ronstadt",
     "title": "It’s So Easy",
     "year": 1977,
@@ -3501,7 +3501,7 @@ window.songs = [
     "spotifyId": "20I6sIOMTCkB6w7ryavxtO"
   },
   {
-    "id": 553,
+    "id": 501,
     "artist": "Flo Rida feat. T-Pain",
     "title": "Low",
     "year": 2007,
@@ -4180,7 +4180,7 @@ window.songs = [
     "spotifyId": "5EGPf0nqO7vEIwsOX6Er98"
   },
   {
-    "id": 573,
+    "id": 598,
     "artist": "Nena",
     "title": "Irgendwie, irgendwo, irgendwann",
     "year": 1984,
@@ -4201,14 +4201,14 @@ window.songs = [
     "spotifyId": "4YwbSZaYeYja8Umyt222Qf"
   },
   {
-    "id": 544,
+    "id": 601,
     "artist": "Eko Fresh",
     "title": "Quotentürke",
     "year": 2013,
     "spotifyId": "592vJ3Bss91JMtKasDA4aX"
   },
   {
-    "id": 590,
+    "id": 602,
     "artist": "Madness",
     "title": "Our House",
     "year": 1982,
@@ -4222,7 +4222,7 @@ window.songs = [
     "spotifyId": "5Cpo7btae5aI6QtOcVzWwB"
   },
   {
-    "id": 545,
+    "id": 604,
     "artist": "Cro",
     "title": "Traum",
     "year": 2014,
@@ -4376,7 +4376,7 @@ window.songs = [
     "spotifyId": "0dOg1ySSI7NkpAe89Zo0b9"
   },
   {
-    "id": 587,
+    "id": 626,
     "artist": "Toni Braxton",
     "title": "Un-Break My Heart",
     "year": 1996,
@@ -4502,7 +4502,7 @@ window.songs = [
     "spotifyId": "3dFwpxh2yH7C7p9BGEKLVB"
   },
   {
-    "id": 546,
+    "id": 644,
     "artist": "Boney M.",
     "title": "Ma Baker",
     "year": 1977,
@@ -5076,7 +5076,7 @@ window.songs = [
     "spotifyId": "0Dmao2oWlAZzIBX2Q1B5AH"
   },
   {
-    "id": 572,
+    "id": 726,
     "artist": "Tokio Hotel",
     "title": "Durch den Monsun",
     "year": 2005,
@@ -5265,7 +5265,7 @@ window.songs = [
     "spotifyId": "2avaSeKHI5l4sLruVfLdi2"
   },
   {
-    "id": 555,
+    "id": 753,
     "artist": "Soulja Boy",
     "title": "Crank That (Soulja Boy)",
     "year": 2007,
@@ -5398,7 +5398,7 @@ window.songs = [
     "spotifyId": "5lWRaa0fBxDE5yU91npPq7"
   },
   {
-    "id": 580,
+    "id": 772,
     "artist": "Unheilig",
     "title": "Geboren um zu leben",
     "year": 2010,
@@ -5783,7 +5783,7 @@ window.songs = [
     "spotifyId": "3bidbhpOYeV4knp8AIu8Xn"
   },
   {
-    "id": 585,
+    "id": 827,
     "artist": "Red Hot Chili Peppers",
     "title": "Dani California",
     "year": 2006,
@@ -5902,7 +5902,7 @@ window.songs = [
     "spotifyId": "1PAgmT6YqGhd6zT9kN9gIo"
   },
   {
-    "id": 581,
+    "id": 844,
     "artist": "Enrique Iglesias",
     "title": "Do You Know? (The Ping Pong Song)",
     "year": 2007,
@@ -6112,7 +6112,7 @@ window.songs = [
     "spotifyId": "1jUA4rb6ZCv4gby4YU53xq"
   },
   {
-    "id": 566,
+    "id": 874,
     "artist": "Kelly Clarkson",
     "title": "Stronger (What Doesn't Kill You)",
     "year": 2011,
@@ -6301,7 +6301,7 @@ window.songs = [
     "spotifyId": "6FZDfxM3a3UCqtzo5pxSLZ"
   },
   {
-    "id": 533,
+    "id": 901,
     "artist": "ABBA",
     "title": "Slipping Through My Fingers",
     "year": 1981,
@@ -6336,7 +6336,7 @@ window.songs = [
     "spotifyId": "7JFoeg0arawADjGcz9gBnq"
   },
   {
-    "id": 559,
+    "id": 906,
     "artist": "Jennifer Lopez",
     "title": "Ain't It Funny",
     "year": 2001,
@@ -6399,7 +6399,7 @@ window.songs = [
     "spotifyId": "1rGZd7EVl4aOClpzDLNPwy"
   },
   {
-    "id": 539,
+    "id": 915,
     "artist": "Sheryl Crow",
     "title": "Soak Up the Sun",
     "year": 2002,
@@ -6798,7 +6798,7 @@ window.songs = [
     "spotifyId": "6sn3FHCq2csvNkq2h9Au8V"
   },
   {
-    "id": 584,
+    "id": 972,
     "artist": "Red Hot Chili Peppers",
     "title": "Can't Stop",
     "year": 2002,
