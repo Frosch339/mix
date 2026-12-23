@@ -23,12 +23,12 @@ window.init3DBoard = function (container) {
   if (currentArenaObserver) { currentArenaObserver.disconnect(); currentArenaObserver = null; }
   container.classList.add("copper", "decorated");
   const viewport = container.parentElement;
-  let fixedArenaAspect = null;
   function fitArenaFrame() {
     if (!container.isConnected || !viewport) return false;
     const w=viewport.clientWidth, h=viewport.clientHeight;
     if (!w || !h) return false;
-    if (fixedArenaAspect === null) fixedArenaAspect=w/h;
+    // F11, Vollbild-Button und Fensterwechsel ändern die nutzbare Fläche.
+    const arenaAspect=w/h;
     // A compact room is needed on 4:3 / 3:2 surfaces. An iPad can initially
     // report a wider browser viewport because its browser controls occupy height.
     // Include the device's panel ratio so this mode stays stable in fullscreen.
@@ -37,14 +37,13 @@ window.init3DBoard = function (container) {
     const screenAspect=Math.min(screenWidth,screenHeight)>0
       ? Math.max(screenWidth,screenHeight)/Math.min(screenWidth,screenHeight) : Infinity;
     const compactTouchPanel=Number(navigator.maxTouchPoints)>1 && screenAspect<=1.68;
-    container.dataset.arenaLayout = fixedArenaAspect>=1 &&
-      (fixedArenaAspect<=1.68 || (compactTouchPanel && fixedArenaAspect<=1.90))
+    container.dataset.arenaLayout = arenaAspect>=1 &&
+      (arenaAspect<=1.68 || (compactTouchPanel && arenaAspect<=1.90))
       ? "compact" : "wide";
-    const width=Math.min(w,h*fixedArenaAspect), height=width/fixedArenaAspect;
-    const widthCss=width.toFixed(3)+"px", heightCss=height.toFixed(3)+"px";
+    const widthCss=w+"px", heightCss=h+"px";
     const changed=container.style.width!==widthCss || container.style.height!==heightCss;
     container.style.width=widthCss; container.style.height=heightCss;
-    container.dataset.arenaAspect=String(fixedArenaAspect);
+    container.dataset.arenaAspect=String(arenaAspect);
     container.style.setProperty("--arena-h",heightCss);
     return changed;
   }
@@ -1664,12 +1663,11 @@ window.init3DBoard = function (container) {
     const r=root.getBoundingClientRect(), stage=centerStage.getBoundingClientRect();
     if (!r.width || !r.height) return;
     const compact = container.dataset.arenaLayout === "compact";
-    const refAspect=Number(container.dataset.arenaAspect)||r.width/r.height;
-    const refScale=Math.max(refAspect/1672,1/941);
+    const coverScale=Math.max(r.width/1672,r.height/941);
     // On wide screens retain the original cover crop. On tablets keep the
     // whole image visible: the wall, floor and props use the same projection.
-    const scaleX=compact ? r.width/1672 : r.width/refAspect*refScale;
-    const scaleY=compact ? r.height/941 : r.height*refScale;
+    const scaleX=compact ? r.width/1672 : coverScale;
+    const scaleY=compact ? r.height/941 : coverScale;
     const ox=(r.width-1672*scaleX)/2-(stage.left-r.left);
     const oy=(r.height-941*scaleY)/2-(stage.top-r.top);
     const leftSlots=[...eqLeftEl.children], rightSlots=[...eqRightEl.children];
