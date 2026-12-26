@@ -1486,8 +1486,8 @@ window.songs = [
   },
   {
     "id": 213,
-    "artist": "Pulsedriver",
-    "title": "One to Make Me Happy",
+    "artist": "Pulsedriver, Tiscore",
+    "title": "One to Make Her Happy",
     "year": 2018,
     "spotifyId": "3U0qZ6OQl4YbPYa6Ks48oD"
   },
@@ -3299,7 +3299,7 @@ window.songs = [
   },
   {
     "id": 472,
-    "artist": "Timbaland feat. Keri Hilson, D.O.E. & Sebastian",
+    "artist": "Timbaland feat. Keri Hilson & D.O.E.",
     "title": "The Way I Are",
     "year": 2007,
     "spotifyId": "2bLqfJjuC5syrsgDsZfGmn"
@@ -3747,7 +3747,7 @@ window.songs = [
   },
   {
     "id": 536,
-    "artist": "Uncle Kracker feat. Dobie Gray",
+    "artist": "Uncle Kracker",
     "title": "Drift Away",
     "year": 2002,
     "spotifyId": "0RFgvrhkf9FiDRLA0BhzpZ"
@@ -3838,7 +3838,7 @@ window.songs = [
   },
   {
     "id": 549,
-    "artist": "Kid Cudi vs Crookers",
+    "artist": "Kid Cudi",
     "title": "Day 'n' Nite",
     "year": 2008,
     "spotifyId": "60PAzFNW3vAiAiVK6DRJfB"
@@ -5567,7 +5567,7 @@ window.songs = [
   },
   {
     "id": 796,
-    "artist": "The Pussycat Dolls feat. Snoop Dogg",
+    "artist": "The Pussycat Dolls",
     "title": "Buttons",
     "year": 2006,
     "spotifyId": "314QzMOrpNUqWBUozYshf6"
@@ -6921,7 +6921,7 @@ window.songs = [
     "artist": "Shindy",
     "title": "Affalterbach",
     "year": 2019,
-    "spotifyId": "661D1QZGfMhnNbn888st2o"
+    "spotifyId": "66GjoiZndlItYntsc3uXIw"
   },
   {
     "id": 990,
